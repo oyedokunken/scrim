@@ -1,3 +1,4 @@
+import { AppPreview } from '@/components/sections/app-preview';
 import { Contact } from '@/components/sections/contact';
 import { Contribute } from '@/components/sections/contribute';
 import { DownloadSection } from '@/components/sections/download-section';
@@ -38,6 +39,7 @@ export default async function HomePage() {
       <Hero version={release?.version ?? null} />
       <Features />
       <UseCases />
+      <AppPreview />
       <DownloadSection />
       <Faq />
       <Contribute />

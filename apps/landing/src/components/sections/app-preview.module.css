@@ -1,0 +1,80 @@
+.preview {
+  display: grid;
+  gap: var(--scrim-space-8);
+}
+
+.intro {
+  display: grid;
+  gap: var(--scrim-space-4);
+  max-width: 44rem;
+}
+
+.grid {
+  display: grid;
+  gap: var(--scrim-space-6);
+}
+
+.figure {
+  display: grid;
+  gap: var(--scrim-space-4);
+  margin: 0;
+}
+
+/* A clean, quiet backdrop, so the window is the only thing on it. */
+.stage {
+  padding: clamp(0.75rem, 0.25rem + 3vw, 3rem);
+  border-radius: var(--scrim-radius-xl);
+  background: var(--scrim-fill-quiet);
+}
+
+.image {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--scrim-border);
+  border-radius: var(--scrim-radius-md);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--scrim-black) 8%, transparent),
+    0 24px 48px -16px color-mix(in srgb, var(--scrim-black) 28%, transparent);
+}
+
+.caption {
+  display: grid;
+  gap: var(--scrim-space-1);
+}
+
+.caption h3 {
+  font-size: var(--scrim-text-h3);
+  letter-spacing: -0.02em;
+}
+
+.caption p {
+  max-width: 60ch;
+  color: var(--scrim-text-secondary);
+}
+
+@media (min-width: 52rem) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+/* The section is much taller than the shared 900px hint, so the hint is set here. Without it the
+   page jumps when the section first renders. */
+.preview {
+  contain-intrinsic-size: auto 2400px;
+}
+
+@media (min-width: 52rem) {
+  .preview {
+    contain-intrinsic-size: auto 2500px;
+  }
+}
+
+/* The section above brings its own bottom padding, so this one drops its top padding to avoid a
+   double gap. */
+.preview.preview {
+  padding-bottom: clamp(4rem, 3rem + 5vw, 8rem);
+  padding-top: 0;
+}

@@ -11,6 +11,7 @@ const SECTIONS: [string, string][] = [
   ['hero', 'section[aria-labelledby="hero-title"]'],
   ['features', '#features'],
   ['use-cases', '#use-cases'],
+  ['app-preview', '#app-preview'],
   ['download', '#download'],
   ['faq', '#faq'],
   ['contribute', '#contribute'],
