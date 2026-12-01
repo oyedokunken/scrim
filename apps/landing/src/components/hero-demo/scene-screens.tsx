@@ -1,17 +1,18 @@
 import {
-  Circle,
+  Crop,
   Copy,
   FolderOpen,
+  Monitor,
+  CircleHelp,
   Image as ImageIcon,
-  Library,
   Mail,
   Mic,
   MousePointer2,
   Play,
-  ScanLine,
   Settings,
   Share2,
   Video,
+  Webcam,
   ZoomIn,
   type LucideIcon,
 } from 'lucide-react';
@@ -27,40 +28,81 @@ import styles from './scene-screens.module.css';
  */
 
 const RAIL: readonly { label: string; Icon: LucideIcon }[] = [
-  { label: 'Record', Icon: Circle },
-  { label: 'Screenshot', Icon: ScanLine },
-  { label: 'Library', Icon: Library },
+  { label: 'Record', Icon: Video },
+  { label: 'Screenshot', Icon: Crop },
+  { label: 'Library', Icon: FolderOpen },
   { label: 'Cursor', Icon: MousePointer2 },
   { label: 'Zoom', Icon: ZoomIn },
-  { label: 'Camera', Icon: Video },
+  { label: 'Camera', Icon: Webcam },
   { label: 'Audio', Icon: Mic },
   { label: 'Background', Icon: ImageIcon },
   { label: 'Settings', Icon: Settings },
 ];
 
-/** The app window: its title bar, the left rail and the page on the right. */
-function AppWindow({ active, children }: { active: string; children: ReactNode }) {
+const SHORTCUTS: readonly (readonly string[])[] = [
+  ['Ctrl', 'Shift', 'R'],
+  ['Ctrl', 'Shift', 'S'],
+];
+
+function Keys({ keys }: { keys: readonly string[] }) {
+  return (
+    <span className={styles.keys}>
+      {keys.map((key) => (
+        <kbd key={key}>{key}</kbd>
+      ))}
+    </span>
+  );
+}
+
+/** The app window as the real app draws it: header, rail, page and the status bar. */
+function AppWindow({
+  active,
+  children,
+  action,
+}: {
+  active: string;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
+  const main = RAIL.filter(({ label }) => label !== 'Settings');
+  const settings = RAIL.find(({ label }) => label === 'Settings');
   return (
     <div className={styles.window}>
       <div className={styles.titleBar}>
         <LogoMark size={14} className={styles.titleMark} />
         <span className={styles.titleName}>Scrim</span>
-        <span className={styles.controls} aria-hidden="true">
-          <i />
-          <i />
-          <i />
+        <span className={styles.headerEnd}>
+          {action}
+          <CircleHelp size={16} strokeWidth={2} aria-hidden="true" />
         </span>
       </div>
       <div className={styles.body}>
         <nav className={styles.rail} aria-hidden="true">
-          {RAIL.map(({ label, Icon }) => (
-            <span key={label} className={styles.railItem} data-active={label === active}>
-              <Icon size={14} strokeWidth={2.2} />
-              {label}
+          <span className={styles.railMain}>
+            {main.map(({ label, Icon }) => (
+              <span key={label} className={styles.railItem} data-active={label === active}>
+                <Icon size={14} strokeWidth={2} />
+                {label}
+              </span>
+            ))}
+          </span>
+          {settings === undefined ? null : (
+            <span className={styles.railItem} data-active={active === 'Settings'}>
+              <settings.Icon size={14} strokeWidth={2} />
+              Settings
             </span>
-          ))}
+          )}
         </nav>
         <div className={styles.page}>{children}</div>
+      </div>
+      <div className={styles.statusBar}>
+        <span>Ready</span>
+        <span>Saved in Videos\Scrim</span>
+        <span className={styles.keyGroups}>
+          {SHORTCUTS.map((keys) => (
+            <Keys key={keys.join('')} keys={keys} />
+          ))}
+        </span>
       </div>
     </div>
   );
@@ -81,7 +123,15 @@ function Switch({ label, from }: { label: string; from: number }) {
 function RecordScreen() {
   return (
     <>
-      <AppWindow active="Record">
+      <AppWindow
+        active="Record"
+        action={
+          <span className={styles.headerStart}>
+            <i className={styles.startDot} />
+            Start recording
+          </span>
+        }
+      >
         <div className={styles.pageHead}>
           <h3>Record</h3>
           <span className={styles.folder}>
@@ -90,6 +140,10 @@ function RecordScreen() {
           </span>
         </div>
         <div className={styles.stage}>
+          <span className={styles.shortcutHint}>
+            Shortcut
+            <Keys keys={SHORTCUTS[0] ?? []} />
+          </span>
           <span className={styles.region}>
             <i />
             <i />
@@ -97,7 +151,16 @@ function RecordScreen() {
             <i />
             <b>1280 by 720</b>
           </span>
-          <span className={styles.stageHint}>Drag a box over the part of the screen to record</span>
+          <span className={styles.stageCenter}>
+            <Monitor size={30} strokeWidth={1.6} />
+            <span className={styles.stageHint}>
+              Drag a box over the part of the screen to record
+            </span>
+            <span className={styles.start}>
+              <i className={styles.startDot} />
+              Start recording
+            </span>
+          </span>
         </div>
         <div className={styles.optionRow}>
           <div className={styles.option}>
@@ -106,7 +169,7 @@ function RecordScreen() {
               Camera
             </h4>
             <Switch label="Use camera" from={0.22} />
-            <span className={styles.select}>Integrated Camera</span>
+            <span className={styles.select}>Default camera</span>
           </div>
           <div className={styles.option}>
             <h4>
@@ -114,12 +177,8 @@ function RecordScreen() {
               Microphone
             </h4>
             <Switch label="Use microphone" from={0.34} />
-            <span className={styles.select}>Microphone Array</span>
+            <span className={styles.select}>Default microphone</span>
           </div>
-          <span className={styles.start}>
-            <i className={styles.startDot} />
-            Start recording
-          </span>
         </div>
       </AppWindow>
       <div className={styles.countdown} aria-hidden="true">
@@ -328,10 +387,17 @@ function LibraryScreen() {
       <AppWindow active="Library">
         <div className={styles.pageHead}>
           <h3>Library</h3>
+        </div>
+        <div className={styles.libraryBar}>
           <span className={styles.filters}>
             <span data-on="true">All</span>
             <span>Recordings</span>
             <span>Screenshots</span>
+          </span>
+          <span className={styles.search}>Search by name</span>
+          <span className={styles.filters}>
+            <span data-on="true">Newest</span>
+            <span>Oldest</span>
           </span>
         </div>
         <div className={styles.grid}>
