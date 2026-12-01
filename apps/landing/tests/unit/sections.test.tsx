@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { AppPreview } from '@/components/sections/app-preview';
 import { Contact } from '@/components/sections/contact';
 import { Contribute } from '@/components/sections/contribute';
 import { DownloadSection } from '@/components/sections/download-section';
@@ -17,6 +18,7 @@ const page = () =>
     <Hero key="hero" />,
     <Features key="features" />,
     <UseCases key="use-cases" />,
+    <AppPreview key="app-preview" />,
     <DownloadSection key="download" />,
     <Faq key="faq" />,
     <Contribute key="contribute" />,
@@ -46,7 +48,7 @@ describe('the home page sections', () => {
 
   it('labels every section with its own h2', () => {
     const sections = [...html.matchAll(/<section[^>]*aria-labelledby="([^"]+)"/g)];
-    expect(sections.length).toBe(8);
+    expect(sections.length).toBe(9);
     for (const [, labelId] of sections) {
       expect(html, `heading ${labelId ?? ''}`).toContain(`id="${labelId ?? ''}"`);
     }
@@ -89,6 +91,25 @@ describe('the sections in detail', () => {
       expect(html).toContain(`<h3>${name}</h3>`);
     }
     expect(html).not.toContain('in development');
+  });
+
+  it('App preview shows eight real screenshots, each with a description', () => {
+    const html = renderToStaticMarkup(<AppPreview />);
+    expect(html).toContain('See the app');
+    for (const file of [
+      'record',
+      'screenshot',
+      'cursor',
+      'zoom',
+      'camera',
+      'audio',
+      'background',
+      'settings',
+    ]) {
+      expect(html).toContain(`/app/${file}.webp`);
+    }
+    expect((html.match(/<img /g) ?? []).length).toBe(8);
+    expect(html).not.toContain('alt=""');
   });
 
   it('Use cases lists the six cases in the README wording', () => {
