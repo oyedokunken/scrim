@@ -19,6 +19,8 @@ export interface UpdateEmailInput {
   linkedinUrl: string;
   /** The source repository, for the contributor button. */
   repoUrl: string;
+  /** True when the person ticked the box for release notices. Changes only the footer reason. */
+  optedIn: boolean;
 }
 
 const GREEN = palette.green;
@@ -55,8 +57,9 @@ export function renderUpdateEmail(input: UpdateEmailInput): RenderedEmail {
   const joy =
     'The joy of every software engineer is to see their solution used in the real world, and I am super glad you found Scrim useful.';
   const signoff = 'Cheers to building epic stuff,';
-  const why =
-    'You are getting this email because you downloaded Scrim and asked to hear about new versions. We keep your name and email only for that, as the privacy policy explains.';
+  const why = input.optedIn
+    ? 'You are getting this email because you downloaded Scrim and asked to hear about new versions. We keep your name and email only for that, as the privacy policy explains.'
+    : 'You are getting this one time note because you downloaded Scrim and this version fixes a problem people hit. You did not ask for release emails, so this is the only one unless you tick the box on the website. The privacy policy explains what we keep.';
 
   const text = [
     'Scrim',

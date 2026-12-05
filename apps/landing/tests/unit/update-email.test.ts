@@ -12,6 +12,7 @@ const base: UpdateEmailInput = {
   links: [{ name: 'WhatsApp', href: 'https://wa.me/2348028134942' }],
   linkedinUrl: 'https://www.linkedin.com/in/oyedokunken',
   repoUrl: 'https://github.com/oyedokunken/scrim',
+  optedIn: true,
 };
 
 describe('renderUpdateEmail', () => {
@@ -30,6 +31,14 @@ describe('renderUpdateEmail', () => {
     expect(html).toContain('Hiya, your app just got an upgrade');
     expect(text).toContain('Be a contributor');
     expect(html).toContain('unsubscribe?token=abc');
+  });
+
+  it('tells someone who did not opt in why they got a one time note', () => {
+    const { text, html } = renderUpdateEmail({ ...base, optedIn: false });
+    for (const body of [text, html]) {
+      expect(body).toContain('one time note');
+      expect(body).not.toContain('asked to hear about new versions');
+    }
   });
 
   it('escapes what a person typed', () => {
