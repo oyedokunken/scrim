@@ -283,7 +283,16 @@ export class RecorderController {
         },
       });
     }
-    return this.deps.getUserMedia({ audio: device });
+    // Chromium's echo cancellation, noise suppression and automatic gain are on by default. They gate
+    // and pump a voice, so it breaks up. The export has its own volume and limiter instead.
+    return this.deps.getUserMedia({
+      audio: {
+        ...device,
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+      },
+    });
   }
 
   private start(): void {
