@@ -4,6 +4,14 @@ All notable changes to Scrim are documented here.
 
 ## Unreleased
 
+## 1.1.4 (2026-12-05)
+
+A fix from a user whose voice broke up in recordings.
+
+### Fixed
+
+- A voice no longer breaks up in a recording. Scrim was recording the microphone with the browser's own echo cancellation, noise suppression and automatic gain turned on, which can cut a voice in and out. They are now off for the recording. The Audio page still sets how loud the microphone is
+
 ## 1.1.3 (2026-11-27)
 
 ### Changed
