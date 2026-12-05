@@ -155,6 +155,30 @@ describe('configure', () => {
   });
 });
 
+describe('microphone capture', () => {
+  it('turns off echo cancellation, noise suppression and automatic gain', async () => {
+    const asked: { audio?: Record<string, unknown> }[] = [];
+    const { controller } = setup({
+      getUserMedia: (constraints) => {
+        asked.push(constraints);
+        return Promise.resolve(new FakeStream([], [new FakeTrack('Mic')]));
+      },
+    });
+    await controller.handle({
+      type: 'configure',
+      tracks: [{ kind: 'mic' }],
+      timesliceMs: 1000,
+      screenBitsPerSecond: 1,
+    });
+    // Chromium's voice processing gates and pumps a voice, which showed up as a voice that breaks.
+    expect(asked[0]?.audio).toMatchObject({
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+    });
+  });
+});
+
 describe('failureReason', () => {
   it.each([
     ['NotAllowedError', 'permission-denied'],
