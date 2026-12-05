@@ -1,4 +1,5 @@
 import { Illustration, type IllustrationProps } from './illustration';
+import styles from './illustration-motion.module.css';
 
 const ROWS = [
   { y: 36, keys: ['Ctrl', 'Shift', 'R'], label: 'Start' },
@@ -12,16 +13,20 @@ export function ShortcutsIllustration(props: IllustrationProps) {
   return (
     <Illustration {...props}>
       <g fontFamily="var(--font-sans)">
-        {ROWS.map((row) => {
+        {ROWS.map((row, rowIndex) => {
           let x = 28;
           return (
             <g key={row.label}>
-              {row.keys.map((key) => {
+              {row.keys.map((key, keyIndex) => {
                 const width = KEY_WIDTH[key];
                 const left = x;
                 x += width + 10;
                 return (
-                  <g key={key}>
+                  <g
+                    key={key}
+                    className={styles.press}
+                    style={{ animationDelay: `${String(keyIndex * 0.25 + rowIndex * 2)}s` }}
+                  >
                     <rect
                       x={left}
                       y={row.y + 4}

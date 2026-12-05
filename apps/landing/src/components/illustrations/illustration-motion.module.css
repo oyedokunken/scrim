@@ -1,0 +1,305 @@
+/*
+ * Motion for the feature illustrations. Every animation is inside the no-preference query, so a
+ * visitor who asks for less motion gets the still drawing. Shapes move with transform and opacity
+ * only, and each loops slowly so it reads as life, not as an ad.
+ */
+.still {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ring,
+  .dotPulse,
+  .roam,
+  .halo,
+  .march,
+  .nudge,
+  .zoomCard,
+  .bob,
+  .lift,
+  .grow,
+  .pop,
+  .press,
+  .playhead,
+  .cursorTravel,
+  .buttonPress {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation-duration: 4.8s;
+    animation-iteration-count: infinite;
+    animation-timing-function: ease-in-out;
+  }
+
+  /* Rings spreading from a click. */
+  .ring {
+    animation-name: ring;
+    animation-timing-function: ease-out;
+    animation-duration: 3s;
+  }
+
+  .ring:nth-of-type(2) {
+    animation-delay: 0.45s;
+  }
+
+  .ring:nth-of-type(3) {
+    animation-delay: 0.9s;
+  }
+
+  .dotPulse {
+    animation-name: dot-pulse;
+    animation-duration: 3s;
+  }
+
+  /* The cursor wanders and its halo goes with it. */
+  .roam {
+    animation-name: roam;
+    animation-duration: 7s;
+  }
+
+  .halo {
+    animation-name: halo;
+    animation-duration: 2.4s;
+  }
+
+  /* The focus box walks its dashes, the arrow leans, the zoomed card eases in. */
+  .march {
+    animation-name: march;
+    animation-duration: 1.2s;
+    animation-timing-function: linear;
+  }
+
+  .nudge {
+    animation-name: nudge;
+    animation-duration: 2.4s;
+  }
+
+  .zoomCard {
+    animation-name: zoom-card;
+    animation-duration: 4.8s;
+  }
+
+  .bob {
+    animation-name: bob;
+    animation-duration: 3.6s;
+  }
+
+  .lift {
+    animation-name: lift;
+    animation-duration: 4.8s;
+  }
+
+  .lift:nth-of-type(2) {
+    animation-delay: 1.6s;
+  }
+
+  .lift:nth-of-type(3) {
+    animation-delay: 3.2s;
+  }
+
+  /* The export bar fills, then the check pops. */
+  .grow {
+    transform-origin: left center;
+    animation-name: grow;
+    animation-duration: 5s;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .pop {
+    animation-name: pop;
+    animation-duration: 5s;
+  }
+
+  /* Keycaps press one after another. */
+  .press {
+    animation-name: press;
+    animation-duration: 4s;
+  }
+
+  .playhead {
+    animation-name: playhead;
+    animation-duration: 6s;
+    animation-timing-function: linear;
+  }
+
+  .cursorTravel {
+    animation-name: cursor-travel;
+    animation-duration: 4.8s;
+  }
+
+  .buttonPress {
+    animation-name: button-press;
+    animation-duration: 4.8s;
+  }
+}
+
+@keyframes ring {
+  0% {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+  25% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.25);
+  }
+}
+
+@keyframes dot-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  15% {
+    transform: scale(0.7);
+  }
+  30% {
+    transform: scale(1.1);
+  }
+}
+
+@keyframes roam {
+  0%,
+  100% {
+    transform: translate(-70px, -26px);
+  }
+  30% {
+    transform: translate(0, 0);
+  }
+  55% {
+    transform: translate(34px, 26px);
+  }
+  80% {
+    transform: translate(-30px, 30px);
+  }
+}
+
+@keyframes halo {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.18);
+  }
+}
+
+@keyframes march {
+  to {
+    stroke-dashoffset: -18;
+  }
+}
+
+@keyframes nudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(5px);
+  }
+}
+
+@keyframes zoom-card {
+  0%,
+  100% {
+    transform: scale(0.94);
+  }
+  40%,
+  70% {
+    transform: scale(1);
+  }
+}
+
+@keyframes bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes lift {
+  0%,
+  45%,
+  100% {
+    transform: translateY(0);
+  }
+  20% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes grow {
+  0% {
+    transform: scaleX(0.04);
+  }
+  70%,
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes pop {
+  0%,
+  68% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  80% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+  90%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes press {
+  0%,
+  20%,
+  100% {
+    transform: translateY(0);
+  }
+  8% {
+    transform: translateY(3px);
+  }
+}
+
+@keyframes playhead {
+  0% {
+    transform: translateX(-120px);
+  }
+  100% {
+    transform: translateX(110px);
+  }
+}
+
+@keyframes cursor-travel {
+  0%,
+  100% {
+    transform: translate(-40px, -34px);
+  }
+  45%,
+  65% {
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes button-press {
+  0%,
+  45%,
+  70%,
+  100% {
+    transform: scale(1);
+  }
+  55% {
+    transform: scale(0.94);
+  }
+}

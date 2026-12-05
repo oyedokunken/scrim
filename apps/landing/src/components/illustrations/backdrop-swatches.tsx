@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { Illustration, type IllustrationProps } from './illustration';
+import styles from './illustration-motion.module.css';
 
 const SWATCH_X = [24, 116, 208] as const;
 
@@ -28,7 +29,7 @@ export function BackdropSwatchesIllustration(props: IllustrationProps) {
       />
       <circle cx="268" cy="54" r="9" fill="var(--scrim-butter)" />
       {SWATCH_X.map((x) => (
-        <g key={x}>
+        <g key={x} className={styles.lift}>
           <rect
             x={x + 14}
             y={69}

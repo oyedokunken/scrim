@@ -1,4 +1,5 @@
 import { Illustration, Pointer, type IllustrationProps } from './illustration';
+import styles from './illustration-motion.module.css';
 
 /** The same moment twice: the full screen on the left, the zoomed version on the right. */
 export function BeforeAfterIllustration(props: IllustrationProps) {
@@ -43,7 +44,9 @@ export function BeforeAfterIllustration(props: IllustrationProps) {
       <rect x="28" y="80" width="96" height="6" rx="3" fill="var(--scrim-border-on-white)" />
       <rect x="28" y="94" width="76" height="6" rx="3" fill="var(--scrim-border-on-white)" />
       <rect x="28" y="118" width="38" height="16" rx="8" fill="var(--scrim-green)" />
-      <Pointer x={50} y={124} scale={0.7} />
+      <g className={styles.cursorTravel}>
+        <Pointer x={50} y={124} scale={0.7} />
+      </g>
 
       {/* After: the same window, zoomed in on the click. */}
       <rect
@@ -58,8 +61,17 @@ export function BeforeAfterIllustration(props: IllustrationProps) {
       />
       <rect x="180" y="52" width="68" height="9" rx="4.5" fill="var(--scrim-border-on-white)" />
       <rect x="180" y="72" width="108" height="9" rx="4.5" fill="var(--scrim-border-on-white)" />
-      <rect x="180" y="116" width="62" height="26" rx="13" fill="var(--scrim-green)" />
+      <rect
+        className={styles.buttonPress}
+        x="180"
+        y="116"
+        width="62"
+        height="26"
+        rx="13"
+        fill="var(--scrim-green)"
+      />
       <circle
+        className={styles.ring}
         cx="228"
         cy="130"
         r="22"
@@ -72,6 +84,7 @@ export function BeforeAfterIllustration(props: IllustrationProps) {
       <Pointer x={224} y={124} scale={1.1} />
 
       <path
+        className={styles.nudge}
         d="M154 96H166M160 90L166 96L160 102"
         fill="none"
         stroke="var(--scrim-green)"
