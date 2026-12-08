@@ -18,6 +18,8 @@ export interface OwnerEmailInput {
   /** When the download was asked for, already written in the owner's time zone. */
   when: string;
   siteUrl: string;
+  /** True when the owner is told after the address was confirmed, not at download time. */
+  verified?: boolean;
 }
 
 const GREEN = palette.green;
@@ -33,17 +35,28 @@ const FONT = "-apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-s
  * person to read, so it is short and plain. Everything the visitor typed is escaped.
  */
 export function renderOwnerEmail(input: OwnerEmailInput): RenderedEmail {
-  const subject = `New Scrim download for ${input.osName}`;
+  const subject =
+    input.verified === true
+      ? `Confirmed Scrim download for ${input.osName}`
+      : `New Scrim download for ${input.osName}`;
   const rows: [string, string][] = [
     ['Name', input.name],
     ['Email', input.email],
     ['System', input.chip === '' ? input.osName : `${input.osName}, ${input.chip}`],
-    [
-      'File',
-      input.direct
-        ? `${input.filename}${input.version === '' ? '' : ` (version ${input.version})`}`
-        : 'No installer yet, sent to the Releases page',
-    ],
+    ...(input.verified === true
+      ? [
+          ['Version', input.version === '' ? 'Not known' : input.version],
+          ['Confirmed', 'Yes, the address received our email'],
+        ]
+      : [
+          [
+            'File',
+            input.direct
+              ? `${input.filename}${input.version === '' ? '' : ` (version ${input.version})`}`
+              : 'No installer yet, sent to the Releases page',
+          ],
+        ]
+    ).map(([label, value]): [string, string] => [label ?? '', value ?? '']),
     ['Release notices', input.updatesOptIn ? 'Wants them' : 'Did not ask for them'],
     ['When', input.when],
   ];

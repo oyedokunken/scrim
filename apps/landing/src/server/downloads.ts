@@ -2,6 +2,7 @@ import 'server-only';
 import { matchAsset } from '@/lib/asset-match';
 import { downloadRequestSchema, fieldErrors, type DownloadResponse } from '@/lib/download-request';
 import { resolveTimeZone } from '@/lib/email-date';
+import { emailDomain, isDisposableDomain } from '@/lib/email-domain';
 import { isOwnOrigin } from '@/lib/origins';
 import { clientIp, hashIp, truncateUserAgent } from './ip';
 import type { LatestRelease } from './releases';
@@ -27,6 +28,8 @@ export interface RecordResult {
   downloadId: string;
   /** The token behind this person's unsubscribe link. */
   unsubscribeToken: string;
+  /** The token behind the confirm link, or null when this person already confirmed. */
+  verifyToken: string | null;
   /** True when this address was already emailed within the last hour. */
   emailedRecently: boolean;
 }
@@ -50,14 +53,34 @@ export interface EmailJob {
   version: string;
   url: string;
   unsubscribeToken: string;
+  /** Set when the email should carry a confirm link, null for someone who already confirmed. */
+  verifyToken: string | null;
   downloadId: string;
   /** The visitor's time zone, only for writing the time in their email. Never stored. */
   timeZone: string;
 }
 
+/** What the owner's note needs. A download email job carries all of it. */
+export interface OwnerNoteJob {
+  to: string;
+  name: string;
+  os: 'windows' | 'macos' | 'linux';
+  arch: 'x64' | 'arm64' | null;
+  updatesOptIn: boolean;
+  version: string;
+  direct?: boolean;
+  filename?: string;
+  /** Set when the note is sent after the address was confirmed. */
+  verified?: boolean;
+  /** When the download was asked for. Without it the note says now. */
+  downloadedAt?: Date;
+}
+
 export interface DownloadDeps {
   store: DownloadStore;
   getRelease: () => Promise<LatestRelease | null>;
+  /** Whether a domain can receive mail. Left out in tests that do not need DNS. */
+  checkEmailDomain?: (domain: string) => Promise<'ok' | 'no-mail'>;
   /** The secret that keys the IP hash. */
   ipSecret: string;
   releasesUrl: string;
@@ -140,6 +163,39 @@ export async function handleDownloadRequest(
     log('Could not check the download rate limit.');
   }
 
+  // The address has to be one a person can read. A throwaway service or a domain with no mail
+  // server is refused here, with a message the form shows under the email field. A failed DNS
+  // lookup lets the request through, so a network hiccup never stops a real download.
+  const domain = emailDomain(request.email);
+  if (isDisposableDomain(domain)) {
+    return {
+      status: 400,
+      body: {
+        error: 'Check the form and try again.',
+        fields: {
+          email: 'Use an email address you read. Temporary email services are not accepted.',
+        },
+      },
+    };
+  }
+  if (deps.checkEmailDomain !== undefined) {
+    let mail: 'ok' | 'no-mail' = 'ok';
+    try {
+      mail = await deps.checkEmailDomain(domain);
+    } catch {
+      log('Could not check an email domain.');
+    }
+    if (mail === 'no-mail') {
+      return {
+        status: 400,
+        body: {
+          error: 'Check the form and try again.',
+          fields: { email: 'That email domain cannot receive mail. Check it for a typo.' },
+        },
+      };
+    }
+  }
+
   const release = await deps.getRelease();
   const asset =
     release === null
@@ -192,6 +248,7 @@ export async function handleDownloadRequest(
       version: body.version,
       url: body.url,
       unsubscribeToken: recorded.unsubscribeToken,
+      verifyToken: recorded.verifyToken,
       downloadId: recorded.downloadId,
       timeZone: resolveTimeZone(request.timeZone),
     },

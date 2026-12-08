@@ -31,6 +31,12 @@ const serverSchema = siteSchema.extend({
   SMTP_PASS: z.string().default(''),
   MAIL_FROM: z.string().min(3),
   IP_HASH_SECRET: z.string().min(32, 'must be at least 32 characters'),
+  // Optional. The daily clean up of unconfirmed addresses runs only when this is set.
+  CRON_SECRET: z
+    .string()
+    .optional()
+    .transform((value) => (value === undefined || value === '' ? undefined : value))
+    .pipe(z.string().min(16, 'must be at least 16 characters').optional()),
 });
 
 export type SiteEnv = z.infer<typeof siteSchema>;
@@ -56,6 +62,11 @@ function describeProblems(error: z.ZodError): string {
 }
 
 const LOCAL_HOST = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/;
+
+/** True when the site address points at this machine, as on a developer machine and in the tests. */
+export function isLocalSite(siteUrl: string): boolean {
+  return LOCAL_HOST.test(new URL(siteUrl).hostname);
+}
 
 /**
  * A Vercel preview deployment has no public address of its own to configure, so it takes the one

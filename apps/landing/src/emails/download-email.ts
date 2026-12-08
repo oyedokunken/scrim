@@ -26,6 +26,8 @@ export interface DownloadEmailInput {
   unsubscribeUrl: string;
   /** The owner's support page. */
   supportUrl: string;
+  /** The link that confirms the address, or null when this person already confirmed. */
+  verifyUrl?: string | null | undefined;
 }
 
 export interface RenderedEmail {
@@ -77,6 +79,10 @@ export function renderDownloadEmail(input: DownloadEmailInput): RenderedEmail {
     'Reply to this email with a question, a bug or an idea. It reaches the person who builds Scrim.';
   const support =
     'Scrim is free, and it is built by one person. If it saves you time, you can show your support.';
+  const confirmHeading = 'Confirm your email';
+  const confirmText =
+    'Please confirm that this address is yours. It takes one click. Your download does not depend on it, but addresses that are not confirmed within 7 days are deleted.';
+  const confirmButton = 'Confirm my email';
   const why =
     'You are getting this email because you downloaded Scrim from our website. We keep your name, your email and a few details about the download only to count downloads, as the privacy policy explains.';
 
@@ -94,6 +100,9 @@ export function renderDownloadEmail(input: DownloadEmailInput): RenderedEmail {
     '',
     `${button}: ${input.url}`,
     '',
+    ...(input.verifyUrl
+      ? [confirmHeading, confirmText, `${confirmButton}: ${input.verifyUrl}`, '']
+      : []),
     gettingStarted,
     ...input.help.map((line) => `- ${line}`),
     '',
@@ -160,6 +169,11 @@ export function renderDownloadEmail(input: DownloadEmailInput): RenderedEmail {
                     </td>
                   </tr>
                 </table>
+                ${
+                  input.verifyUrl
+                    ? `${heading(confirmHeading)}${paragraph(escapeHtml(confirmText))}<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 0;"><tr><td style="border:2px solid ${GREEN};border-radius:999px;"><a href="${escapeHtml(input.verifyUrl)}" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:800;line-height:1.2;color:${GREEN};text-decoration:none;">${escapeHtml(confirmButton)}</a></td></tr></table>`
+                    : ''
+                }
                 ${heading(gettingStarted)}
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                   <tr>

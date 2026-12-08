@@ -61,8 +61,13 @@ export default function PrivacyPage() {
           <li>To count how many times Scrim is downloaded.</li>
           <li>To send you the download email.</li>
           <li>
-            To send the site owner a short note that a download happened. It carries your name, your
-            email and the system you chose, and nothing else.
+            To check that your email address is real. Before the download starts we look up whether
+            the address's domain has a mail server, and we refuse throwaway email services. The
+            download email then carries a link to confirm the address.
+          </li>
+          <li>
+            To send the site owner a short note once you confirm your address. It carries your name,
+            your email and the system you chose, and nothing else.
           </li>
           <li>To send release notices, only if you ticked the box to get them.</li>
           <li>
@@ -114,6 +119,10 @@ export default function PrivacyPage() {
       <section aria-labelledby="keep-title">
         <h2 id="keep-title">How long we keep it</h2>
         <p>{RETENTION_STATEMENT}</p>
+        <p>
+          If you do not confirm your email address within 7 days, we delete your name, your email
+          and the record of that download.
+        </p>
       </section>
 
       <section aria-labelledby="choices-title">
