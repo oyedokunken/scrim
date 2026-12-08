@@ -169,12 +169,16 @@ export function DownloadModal({ open, initialOs, onClose }: DownloadModalProps) 
         fields?: Record<string, string>;
       };
       if (!response.ok) {
+        // A message under a field says it all. The general message, with its Releases link, is for
+        // failures that no field explains, such as a busy server or too many tries.
+        let underAField = false;
         for (const [field, message] of Object.entries(result.fields ?? {})) {
           if (field === 'name' || field === 'email' || field === 'os') {
             setError(field, { message });
+            underAField = true;
           }
         }
-        setFormError(result.error ?? GENERIC_ERROR);
+        if (!underAField) setFormError(result.error ?? GENERIC_ERROR);
         return;
       }
       setView({

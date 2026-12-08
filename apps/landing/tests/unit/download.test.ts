@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { matchAsset, type AssetLike } from '@/lib/asset-match';
 import { downloadRequestSchema, fieldErrors } from '@/lib/download-request';
 import {
+  FAKE_EMAIL_MESSAGE,
   HOURLY_LIMIT,
   MAX_BODY_BYTES,
   handleDownloadRequest,
@@ -605,7 +606,7 @@ describe('handleDownloadRequest email checks', () => {
     const result = await send(deps, 'anyone@mailinator.com');
     expect(result.status).toBe(400);
     expect(result.body).toMatchObject({
-      fields: { email: expect.stringContaining('Temporary email services') as string },
+      fields: { email: FAKE_EMAIL_MESSAGE },
     });
     expect(recorded).toHaveLength(0);
     expect(result.email).toBeUndefined();
@@ -623,7 +624,7 @@ describe('handleDownloadRequest email checks', () => {
     expect(seen).toEqual(['nowhere.example']);
     expect(result.status).toBe(400);
     expect(result.body).toMatchObject({
-      fields: { email: expect.stringContaining('cannot receive mail') as string },
+      fields: { email: FAKE_EMAIL_MESSAGE },
     });
     expect(recorded).toHaveLength(0);
   });

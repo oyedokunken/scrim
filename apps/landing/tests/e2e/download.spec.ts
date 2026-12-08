@@ -521,7 +521,9 @@ test.describe('when something goes wrong', () => {
     await fillIn(page);
     await dialog(page).getByRole('button', { name: 'Download', exact: true }).click();
     await expect(dialog(page).getByText('That address is not accepted.')).toBeVisible();
-    await expect(dialog(page).getByRole('alert')).toContainText('Check the form');
+    // The field message is the only one: no general message and no Releases link beside it.
+    await expect(dialog(page).getByText('Check the form')).toHaveCount(0);
+    await expect(dialog(page).getByRole('link', { name: /Releases page/ })).toHaveCount(0);
   });
 
   test('a network failure never blocks the download: the Releases page is offered', async ({
