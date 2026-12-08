@@ -7,6 +7,10 @@ import { isOwnOrigin } from '@/lib/origins';
 import { clientIp, hashIp, truncateUserAgent } from './ip';
 import type { LatestRelease } from './releases';
 
+/** What a visitor reads under the email field when the address is not a real one. */
+export const FAKE_EMAIL_MESSAGE =
+  'We do not accept fake emails. Use your real email address to download.';
+
 /** At most this many downloads from one network in an hour. */
 export const HOURLY_LIMIT = 10;
 /** The largest request body we read, in bytes. A real form is a few hundred. */
@@ -172,9 +176,7 @@ export async function handleDownloadRequest(
       status: 400,
       body: {
         error: 'Check the form and try again.',
-        fields: {
-          email: 'Use an email address you read. Temporary email services are not accepted.',
-        },
+        fields: { email: FAKE_EMAIL_MESSAGE },
       },
     };
   }
@@ -190,7 +192,7 @@ export async function handleDownloadRequest(
         status: 400,
         body: {
           error: 'Check the form and try again.',
-          fields: { email: 'That email domain cannot receive mail. Check it for a typo.' },
+          fields: { email: FAKE_EMAIL_MESSAGE },
         },
       };
     }
