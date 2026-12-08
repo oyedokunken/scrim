@@ -216,6 +216,7 @@ const ORIGIN = 'http://localhost:3000';
 const TOKEN = '3f2b8c1e-5d4a-4b7e-9a10-2c6f8d9e0a11';
 const RECORDED: RecordResult = {
   downloadId: 'download-1',
+  verifyToken: null,
   unsubscribeToken: TOKEN,
   emailedRecently: false,
 };
@@ -522,6 +523,7 @@ describe('handleDownloadRequest', () => {
         version: '1.2.3',
         url: release.assets[0]?.url,
         unsubscribeToken: TOKEN,
+        verifyToken: null,
         downloadId: 'download-1',
         timeZone: 'UTC',
       });
@@ -591,5 +593,84 @@ describe('handleDownloadRequest', () => {
       expect(bot.email).toBeUndefined();
       expect(bad.email).toBeUndefined();
     });
+  });
+});
+
+describe('handleDownloadRequest email checks', () => {
+  const send = (deps: DownloadDeps, email: string) =>
+    handleDownloadRequest({ headers: headers(), bodyText: body({ ...valid, email }) }, deps);
+
+  it('refuses a throwaway email service and stores nothing', async () => {
+    const { deps, recorded } = setup({ checkEmailDomain: () => Promise.resolve('ok') });
+    const result = await send(deps, 'anyone@mailinator.com');
+    expect(result.status).toBe(400);
+    expect(result.body).toMatchObject({
+      fields: { email: expect.stringContaining('Temporary email services') as string },
+    });
+    expect(recorded).toHaveLength(0);
+    expect(result.email).toBeUndefined();
+  });
+
+  it('refuses a domain that cannot receive mail and stores nothing', async () => {
+    const seen: string[] = [];
+    const { deps, recorded } = setup({
+      checkEmailDomain: (domain) => {
+        seen.push(domain);
+        return Promise.resolve('no-mail');
+      },
+    });
+    const result = await send(deps, 'ada@nowhere.example');
+    expect(seen).toEqual(['nowhere.example']);
+    expect(result.status).toBe(400);
+    expect(result.body).toMatchObject({
+      fields: { email: expect.stringContaining('cannot receive mail') as string },
+    });
+    expect(recorded).toHaveLength(0);
+  });
+
+  it('lets a good domain through', async () => {
+    const { deps, recorded } = setup({ checkEmailDomain: () => Promise.resolve('ok') });
+    const result = await send(deps, 'ada@example.com');
+    expect(result.status).toBe(200);
+    expect(recorded).toHaveLength(1);
+  });
+
+  it('lets the request through, and logs without the address, when the check itself breaks', async () => {
+    const { deps, recorded, logs } = setup({
+      checkEmailDomain: () => Promise.reject(new Error('dns down')),
+    });
+    const result = await send(deps, 'ada@example.com');
+    expect(result.status).toBe(200);
+    expect(recorded).toHaveLength(1);
+    expect(logs).toEqual(['Could not check an email domain.']);
+    expect(logs.join('')).not.toContain('example.com');
+  });
+
+  it('does not look anything up for a bot that filled the honeypot', async () => {
+    let looked = false;
+    const { deps } = setup({
+      checkEmailDomain: () => {
+        looked = true;
+        return Promise.resolve('ok');
+      },
+    });
+    await handleDownloadRequest(
+      { headers: headers(), bodyText: body({ ...valid, website: 'http://spam.example' }) },
+      deps,
+    );
+    expect(looked).toBe(false);
+  });
+
+  it('hands the confirm token to the email, and none once the person has confirmed', async () => {
+    const first = setup(
+      {},
+      { record: () => Promise.resolve({ ...RECORDED, verifyToken: 'verify-token' }) },
+    );
+    const sent = await send(first.deps, 'ada@example.com');
+    expect(sent.email?.verifyToken).toBe('verify-token');
+
+    const second = setup();
+    const again = await send(second.deps, 'ada@example.com');
+    expect(again.email?.verifyToken).toBeNull();
   });
 });

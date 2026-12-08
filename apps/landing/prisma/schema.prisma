@@ -19,15 +19,21 @@ enum Arch {
 }
 
 model Person {
-  id               String     @id @default(uuid()) @db.Uuid
-  email            String     @unique
-  name             String
-  updatesOptIn     Boolean    @default(false)
-  unsubscribeToken String     @unique @default(uuid())
-  unsubscribedAt   DateTime?
-  createdAt        DateTime   @default(now())
-  updatedAt        DateTime   @updatedAt
-  downloads        Download[]
+  id                String     @id @default(uuid()) @db.Uuid
+  email             String     @unique
+  name              String
+  updatesOptIn      Boolean    @default(false)
+  unsubscribeToken  String     @unique @default(uuid())
+  unsubscribedAt    DateTime?
+  verifyToken       String     @unique @default(dbgenerated("(gen_random_uuid())::text"))
+  emailVerifiedAt   DateTime?
+  // False only for people from before confirming existed. Only people who need it are deleted when unconfirmed.
+  needsVerification Boolean    @default(true)
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  downloads         Download[]
+
+  @@index([needsVerification, emailVerifiedAt, createdAt])
 }
 
 model Download {

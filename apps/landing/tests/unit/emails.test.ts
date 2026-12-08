@@ -5,7 +5,12 @@ import { renderOwnerEmail, type OwnerEmailInput } from '@/emails/owner-email';
 import { SYSTEMS } from '@/lib/systems';
 import type { EmailJob } from '@/server/downloads';
 import { sendEmail, type MailTransport } from '@/server/mail';
-import { sendDownloadEmailJob, sendOwnerNote, unsubscribeUrl } from '@/server/send-download-email';
+import {
+  sendDownloadEmailJob,
+  sendOwnerNote,
+  unsubscribeUrl,
+  verifyUrl,
+} from '@/server/send-download-email';
 
 const TOKEN = '3f2b8c1e-5d4a-4b7e-9a10-2c6f8d9e0a11';
 const windows = SYSTEMS.find((system) => system.os === 'windows');
@@ -283,6 +288,7 @@ const job: EmailJob = {
   filename: 'Scrim-1.0.0-x64.exe',
   version: '1.0.0',
   url: input.url,
+  verifyToken: null,
   unsubscribeToken: TOKEN,
   downloadId: 'download-1',
   timeZone: 'America/New_York',
@@ -429,5 +435,99 @@ describe.each(SYSTEMS)('the emails for $name', (system) => {
     for (const part of [download.html, download.text, download.subject, owner.html, owner.text]) {
       expect(part).not.toMatch(BANNED);
     }
+  });
+});
+
+describe('the confirm link in the thank you email', () => {
+  const VERIFY = `https://scrim.oyedokun.dev/verify?token=${TOKEN}`;
+
+  it('asks for the confirmation, in the text and the HTML, with the link and the seven days', () => {
+    const email = renderDownloadEmail({ ...input, verifyUrl: VERIFY });
+    expect(email.text).toContain(`Confirm my email: ${VERIFY}`);
+    expect(email.text).toContain('7 days');
+    expect(email.html).toContain(`href="${VERIFY}"`);
+    expect(email.html).toContain('Confirm my email');
+  });
+
+  it('says nothing about confirming when the person already did', () => {
+    for (const verifyUrl of [null, undefined]) {
+      const email = renderDownloadEmail({ ...input, verifyUrl });
+      expect(email.text).not.toContain('Confirm my email');
+      expect(email.html).not.toContain('Confirm my email');
+    }
+  });
+
+  it('escapes the link in the HTML', () => {
+    const email = renderDownloadEmail({
+      ...input,
+      verifyUrl: 'https://x.example/"><script>1</script>',
+    });
+    expect(email.html).not.toContain('<script>1</script>');
+    expect(email.html).toContain('&lt;script&gt;');
+  });
+
+  it('builds the link from the site address and the token', () => {
+    expect(verifyUrl('https://scrim.oyedokun.dev', TOKEN)).toBe(VERIFY);
+    expect(verifyUrl('https://scrim.oyedokun.dev', 'a b&c')).toBe(
+      'https://scrim.oyedokun.dev/verify?token=a%20b%26c',
+    );
+  });
+
+  it('is in the email that goes out for a new address, and not for a confirmed one', async () => {
+    const deps = {
+      from: 'Scrim <hello@scrim.oyedokun.dev>',
+      replyTo: 'oyedokunken@gmail.com',
+      siteUrl: 'https://scrim.oyedokun.dev',
+      markSent: () => Promise.resolve(),
+    };
+    const fresh = fakeTransport();
+    await sendDownloadEmailJob({ ...job, verifyToken: TOKEN }, { ...deps, mail: fresh.transport });
+    expect(textOf(fresh.sent[0]?.text)).toContain(VERIFY);
+
+    const confirmed = fakeTransport();
+    await sendDownloadEmailJob(
+      { ...job, verifyToken: null },
+      { ...deps, mail: confirmed.transport },
+    );
+    expect(textOf(confirmed.sent[0]?.text)).not.toContain('/verify?token=');
+  });
+});
+
+describe('the note the owner gets after a confirmation', () => {
+  const email = renderOwnerEmail({ ...owner, verified: true });
+
+  it('says it is confirmed, with the version, and leaves out the file', () => {
+    expect(email.subject).toBe('Confirmed Scrim download for Windows');
+    expect(email.text).toContain('Version: 1.0.0');
+    expect(email.text).toContain('Confirmed: Yes, the address received our email');
+    expect(email.text).not.toContain('File:');
+    expect(email.html).toContain('Ada Lovelace');
+  });
+
+  it('is sent with the time of the download, not the time of the confirmation', async () => {
+    const { sent, transport } = fakeTransport();
+    await sendOwnerNote(
+      {
+        to: 'ada@example.com',
+        name: 'Ada Lovelace',
+        os: 'windows',
+        arch: 'x64',
+        updatesOptIn: false,
+        version: '1.0.0',
+        verified: true,
+        downloadedAt: new Date('2026-11-02T09:30:45Z'),
+      },
+      {
+        mail: transport,
+        from: 'Scrim <hello@scrim.oyedokun.dev>',
+        to: 'oyedokunken@gmail.com',
+        siteUrl: 'https://scrim.oyedokun.dev',
+        now: () => new Date('2026-12-20T00:00:00Z'),
+      },
+    );
+    expect(sent[0]?.subject).toBe('Confirmed Scrim download for Windows');
+    expect(textOf(sent[0]?.text)).toContain(
+      'When: Monday, November 2, 2026 at 10:30 AM (Lagos time)',
+    );
   });
 });

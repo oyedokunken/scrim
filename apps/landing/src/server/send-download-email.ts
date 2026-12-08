@@ -4,7 +4,7 @@ import { renderOwnerEmail } from '@/emails/owner-email';
 import { siteConfig } from '@/site.config';
 import { formatEmailDate, OWNER_TIME_ZONE } from '@/lib/email-date';
 import { SYSTEMS } from '@/lib/systems';
-import type { EmailJob } from './downloads';
+import type { EmailJob, OwnerNoteJob } from './downloads';
 import type { MailTransport } from './mail';
 import { sendEmail } from './mail';
 
@@ -18,6 +18,11 @@ export interface SendJobDeps {
   now?: () => Date;
   /** Called after the message is accepted, so the hourly limit can see it. */
   markSent: (downloadId: string) => Promise<void>;
+}
+
+/** The link in the download email that confirms the address. */
+export function verifyUrl(siteUrl: string, token: string): string {
+  return `${siteUrl}/verify?token=${encodeURIComponent(token)}`;
 }
 
 /** The link in every email that unsubscribes a person from release notices. */
@@ -46,6 +51,7 @@ export async function sendDownloadEmailJob(job: EmailJob, deps: SendJobDeps): Pr
     privacyUrl: `${deps.siteUrl}/privacy`,
     unsubscribeUrl: link,
     supportUrl: siteConfig.maltUrl,
+    verifyUrl: job.verifyToken === null ? null : verifyUrl(deps.siteUrl, job.verifyToken),
   });
 
   await sendEmail(deps.mail, {
@@ -69,21 +75,25 @@ export interface OwnerNoteDeps {
 
 const CHIPS = { x64: '64 bit Intel', arm64: 'Apple Silicon or Arm' } as const;
 
-/** Tells the owner someone downloaded Scrim. It has no unsubscribe link. */
-export async function sendOwnerNote(job: EmailJob, deps: OwnerNoteDeps): Promise<void> {
+/**
+ * Tells the owner someone downloaded Scrim and confirmed their address. It has no unsubscribe
+ * link.
+ */
+export async function sendOwnerNote(job: OwnerNoteJob, deps: OwnerNoteDeps): Promise<void> {
   const system = SYSTEMS.find((candidate) => candidate.os === job.os);
-  const when = formatEmailDate(deps.now?.() ?? new Date(), OWNER_TIME_ZONE);
+  const when = formatEmailDate(job.downloadedAt ?? deps.now?.() ?? new Date(), OWNER_TIME_ZONE);
   const email = renderOwnerEmail({
     name: job.name,
     email: job.to,
     osName: system?.name ?? job.os,
     chip: job.arch === null ? '' : CHIPS[job.arch],
     version: job.version,
-    filename: job.filename,
-    direct: job.direct,
+    filename: job.filename ?? '',
+    direct: job.direct ?? false,
     updatesOptIn: job.updatesOptIn,
     when,
     siteUrl: deps.siteUrl,
+    verified: job.verified ?? false,
   });
   await sendEmail(deps.mail, { to: deps.to, from: deps.from, replyTo: job.to, email });
 }

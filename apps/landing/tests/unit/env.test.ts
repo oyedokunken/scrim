@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { envKeys, parseServerEnv, parseSiteEnv } from '@/server/env';
+import { envKeys, isLocalSite, parseServerEnv, parseSiteEnv } from '@/server/env';
 
 function readExample(): Record<string, string> {
   const text = readFileSync(new URL('../../.env.example', import.meta.url), 'utf8');
@@ -58,6 +58,21 @@ describe('parseServerEnv', () => {
     expect(parseServerEnv({ ...valid, GITHUB_TOKEN: 'tok' }).GITHUB_TOKEN).toBe('tok');
   });
 
+  it('knows when the site address points at this machine', () => {
+    expect(isLocalSite('http://localhost:3000')).toBe(true);
+    expect(isLocalSite('http://127.0.0.1:3000')).toBe(true);
+    expect(isLocalSite('https://www.usescrim.app')).toBe(false);
+  });
+
+  it('leaves the clean up secret off unless it is set, and wants it long when it is', () => {
+    expect(parseServerEnv(valid).CRON_SECRET).toBeUndefined();
+    expect(parseServerEnv({ ...valid, CRON_SECRET: '' }).CRON_SECRET).toBeUndefined();
+    expect(parseServerEnv({ ...valid, CRON_SECRET: 'a'.repeat(16) }).CRON_SECRET).toBe(
+      'a'.repeat(16),
+    );
+    expect(() => parseServerEnv({ ...valid, CRON_SECRET: 'short' })).toThrow('CRON_SECRET');
+  });
+
   it('names every missing variable in one readable error', () => {
     let message = '';
     try {
@@ -66,7 +81,7 @@ describe('parseServerEnv', () => {
       message = String(error);
     }
     for (const key of envKeys.filter(
-      (name) => !['SMTP_USER', 'SMTP_PASS', 'GITHUB_TOKEN'].includes(name),
+      (name) => !['SMTP_USER', 'SMTP_PASS', 'GITHUB_TOKEN', 'CRON_SECRET'].includes(name),
     )) {
       expect(message).toContain(key);
     }

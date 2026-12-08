@@ -1,10 +1,11 @@
 import { after } from 'next/server';
 import { prismaDownloadStore } from '@/server/download-store';
+import { checkDomainMail } from '@/server/email-check';
 import { MAX_BODY_BYTES, handleDownloadRequest } from '@/server/downloads';
-import { getServerEnv } from '@/server/env';
+import { getServerEnv, isLocalSite } from '@/server/env';
 import { getTransport } from '@/server/mail';
 import { fetchLatestRelease } from '@/server/releases';
-import { sendDownloadEmailJob, sendOwnerNote } from '@/server/send-download-email';
+import { sendDownloadEmailJob } from '@/server/send-download-email';
 import { siteConfig } from '@/site.config';
 
 export const runtime = 'nodejs';
@@ -24,6 +25,11 @@ export async function POST(request: Request): Promise<Response> {
     {
       store,
       getRelease: () => fetchLatestRelease(),
+      // Test and development addresses such as ada@example.com have no mail server, so the DNS
+      // check runs only on the public site.
+      ...(isLocalSite(env.SITE_URL)
+        ? {}
+        : { checkEmailDomain: (domain: string) => checkDomainMail(domain) }),
       ipSecret: env.IP_HASH_SECRET,
       releasesUrl: siteConfig.releasesUrl,
       siteOrigin: new URL(env.SITE_URL).origin,
@@ -48,16 +54,6 @@ export async function POST(request: Request): Promise<Response> {
         });
       } catch {
         console.warn('Could not send the download email.');
-      }
-      try {
-        await sendOwnerNote(job, {
-          mail: getTransport(),
-          from: env.MAIL_FROM,
-          to: siteConfig.contactInbox,
-          siteUrl: env.SITE_URL,
-        });
-      } catch {
-        console.warn('Could not send the owner note.');
       }
     });
   }
