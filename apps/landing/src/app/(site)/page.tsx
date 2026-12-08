@@ -38,8 +38,8 @@ export default async function HomePage() {
       />
       <Hero version={release?.version ?? null} />
       <Features />
-      <UseCases />
       <AppPreview />
+      <UseCases />
       <DownloadSection />
       <Faq />
       <Contribute />

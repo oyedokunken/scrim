@@ -17,8 +17,8 @@ const page = () =>
   [
     <Hero key="hero" />,
     <Features key="features" />,
-    <UseCases key="use-cases" />,
     <AppPreview key="app-preview" />,
+    <UseCases key="use-cases" />,
     <DownloadSection key="download" />,
     <Faq key="faq" />,
     <Contribute key="contribute" />,
