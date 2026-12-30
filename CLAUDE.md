@@ -32,7 +32,6 @@ Not done, or not verified:
 - No integration tests against a real database and no live SMTP send. Gmail needs an app password and rewrites From unless an alias exists.
 - Missing: `docs/testing.md`, `docs/releasing.md`, ADR 0003, the workflows `ci`, `landing-quality`, `commit-policy`, `secrets-scan` and `codeql`, and the pull request template. Issue templates, CODEOWNERS and the Dependabot config exist.
 - Open decisions below are unanswered. The official site address is www.usescrim.app (owner decision, 2026-11-10), also shown on the last slide of the hero video. The earlier address scrim.oyedokun.dev still answers and may call the API. The public contact email is unconfirmed, and the label hello@scrim.app on the site points at a domain that is not owned. The Supabase project is shared between dev and prod.
-- The privacy page does not yet mention the owner notification email.
 
 ## Current phase
 
@@ -276,11 +275,12 @@ Download is added beyond the original section list because the call to action ne
 1. The visitor clicks Download. A modal opens. Use a native `<dialog>` opened with `showModal()` so focus trapping, Escape and the backdrop come for free.
 2. Fields: name, email, system (preselected from detection, always changeable), a checkbox "Email me when a new version is out" (unchecked by default), and a hidden honeypot field. One plain sentence says what is stored, with a link to the privacy page.
 3. The client validates with React Hook Form and the shared zod schema (no HTML `required`, an error under each field, shown in red), then POSTs JSON to `/api/downloads`.
-4. The server validates again, checks origin, honeypot and rate limits, upserts the person by lower cased email, records a `Download` row, and resolves the file URL for the chosen system and architecture from the latest GitHub Release.
-5. The response is `{ url, filename, version }`. The client starts the download and shows install help for that system.
-6. After the response is sent, the server sends the confirmation email to the visitor and a short note to the owner (`contactInbox` in `site.config.ts`) with Nodemailer, scheduled with Next's `after()` so nobody waits on SMTP.
+4. The server validates again, checks origin, honeypot and rate limits, refuses throwaway email services and (on the public site) domains with no mail server, upserts the person by lower cased email, and records a `Download` row for the choice (system, architecture, Linux package). It does not name a file.
+5. The response is `{ pending, emailed }`. The dialog says to check the email. After the response is sent, the server emails a confirm link (`/verify?token=...`) with Nodemailer, scheduled with Next's `after()` so nobody waits on SMTP. At most one link per address per hour.
+6. The visitor opens the link and presses one button, which POSTs to `/api/verify` (never a GET, because mail scanners open links). Only that answer carries the installer for the choice made in step 4, resolved from the latest GitHub Release. The page starts the download and shows install help. The first time a request is confirmed, the visitor also gets the thank you email with the file link, and the owner gets a short note (`contactInbox` in `site.config.ts`). A download is counted when it is confirmed.
+7. A daily job (`/api/cron/purge-unconfirmed`, bearer `CRON_SECRET`) deletes people who never confirmed, 7 days after their last request. People from before confirming existed are never deleted.
 
-Failure behavior: never block a download because bookkeeping failed. If the database write or the email fails, still return the URL, log the failure without personal data, and surface it in monitoring. Validation errors and rate limits do return clear messages. Be honest in the copy: the form exists to count downloads, and release files on GitHub are public.
+Failure behavior: the owner decided (2026-12-30) that a real email is required before the website gives out the installer, so a failed database write answers "try again" and no link is sent. A failed email is logged without personal data and the visitor can ask again, because the hourly limit counts only emails that were sent. Validation errors and rate limits return clear messages, and a refused email shows one message under the field with no Releases link. Be honest in the copy: the form exists to count downloads, and release files on GitHub are public, so the form controls what the website hands out, not what GitHub serves.
 
 Without JavaScript the Download button is a plain link to the GitHub Releases page.
 

@@ -56,3 +56,25 @@
 .error {
   font-weight: 700;
 }
+
+.subtitle {
+  margin-top: var(--scrim-space-4);
+  font-size: var(--scrim-text-h3);
+  letter-spacing: -0.02em;
+}
+
+.help {
+  display: grid;
+  gap: var(--scrim-space-2);
+  max-width: 60ch;
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.support {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--scrim-space-2);
+  color: var(--scrim-green);
+  font-weight: 700;
+}

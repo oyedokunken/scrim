@@ -217,7 +217,7 @@ const ORIGIN = 'http://localhost:3000';
 const TOKEN = '3f2b8c1e-5d4a-4b7e-9a10-2c6f8d9e0a11';
 const RECORDED: RecordResult = {
   downloadId: 'download-1',
-  verifyToken: null,
+  verifyToken: 'verify-token',
   unsubscribeToken: TOKEN,
   emailedRecently: false,
 };
@@ -259,7 +259,6 @@ function setup(overrides: Partial<DownloadDeps> = {}, store?: Partial<DownloadSt
     },
     getRelease: () => Promise.resolve(release),
     ipSecret: SECRET,
-    releasesUrl: RELEASES_URL,
     siteOrigin: ORIGIN,
     now: () => new Date('2026-11-02T12:00:00Z'),
     log: (message) => logs.push(message),
@@ -281,16 +280,12 @@ const headers = (extra: Record<string, string> = {}) =>
 const body = (data: unknown) => JSON.stringify(data);
 
 describe('handleDownloadRequest', () => {
-  it('records the person and the download and points at the matching file', async () => {
+  it('records the person and the request, and answers that a link was sent, with no file', async () => {
     const { deps, recorded } = setup();
     const result = await handleDownloadRequest({ headers: headers(), bodyText: body(valid) }, deps);
     expect(result.status).toBe(200);
-    expect(result.body).toEqual({
-      url: release.assets[0]?.url,
-      filename: 'Scrim-1.2.3-x64.exe',
-      version: '1.2.3',
-      direct: true,
-    });
+    expect(result.body).toEqual({ pending: true, emailed: true });
+    expect(JSON.stringify(result.body)).not.toMatch(/Scrim-|https?:|exe|dmg/);
     expect(recorded).toHaveLength(1);
     expect(recorded[0]).toMatchObject({
       email: 'ada@example.com',
@@ -298,6 +293,7 @@ describe('handleDownloadRequest', () => {
       updatesOptIn: false,
       os: 'windows',
       arch: null,
+      format: null,
       version: '1.2.3',
       userAgent: 'TestBrowser/1.0',
     });
@@ -310,51 +306,38 @@ describe('handleDownloadRequest', () => {
     expect(JSON.stringify(recorded)).not.toContain('203.0.113.9');
   });
 
-  it('sends the chosen architecture to the matcher', async () => {
+  it('records the chosen architecture and Linux package for when the link is opened', async () => {
     const { deps, recorded } = setup();
-    const result = await handleDownloadRequest(
-      { headers: headers(), bodyText: body({ ...valid, os: 'windows', arch: 'arm64' }) },
+    await handleDownloadRequest(
+      {
+        headers: headers(),
+        bodyText: body({ ...valid, os: 'linux', arch: 'arm64', format: 'appimage' }),
+      },
       deps,
     );
-    expect(result.body).toMatchObject({ direct: false });
-    expect(recorded[0]?.arch).toBe('arm64');
+    expect(recorded[0]).toMatchObject({ os: 'linux', arch: 'arm64', format: 'appimage' });
   });
 
-  it('points at the Releases page when there is no release yet, and records version unreleased', async () => {
+  it('records the version as unreleased when there is no release yet', async () => {
     const { deps, recorded } = setup({ getRelease: () => Promise.resolve(null) });
     const result = await handleDownloadRequest({ headers: headers(), bodyText: body(valid) }, deps);
     expect(result.status).toBe(200);
-    expect(result.body).toEqual({ url: RELEASES_URL, filename: '', version: '', direct: false });
+    expect(result.body).toEqual({ pending: true, emailed: true });
     expect(recorded[0]?.version).toBe('unreleased');
   });
 
-  it('points at the Releases page when no file fits the visitor system', async () => {
-    const { deps } = setup({
-      getRelease: () => Promise.resolve({ ...release, assets: [] }),
-    });
-    const result = await handleDownloadRequest({ headers: headers(), bodyText: body(valid) }, deps);
-    expect(result.body).toEqual({
-      url: RELEASES_URL,
-      filename: '',
-      version: '1.2.3',
-      direct: false,
-    });
-  });
-
-  describe.each(['macos', 'linux'] as const)('a visitor on %s', (os) => {
-    it('is recorded as a download and sent to the Releases page when no installer matches', async () => {
+  describe.each(['windows', 'macos', 'linux'] as const)('a visitor on %s', (os) => {
+    it('is recorded and told to check their email', async () => {
       const { deps, recorded } = setup();
       const result = await handleDownloadRequest(
         { headers: headers(), bodyText: body({ ...valid, os, updatesOptIn: false }) },
         deps,
       );
       expect(result.status).toBe(200);
-      expect(result.body).toMatchObject({ direct: false, url: RELEASES_URL, filename: '' });
-      expect(result.body).not.toHaveProperty('comingSoon');
+      expect(result.body).toEqual({ pending: true, emailed: true });
       expect(recorded).toHaveLength(1);
       expect(recorded[0]?.os).toBe(os);
       expect(recorded[0]?.updatesOptIn).toBe(false);
-      expect(recorded[0]?.version).not.toBe('waitlist');
     });
   });
 
@@ -374,7 +357,7 @@ describe('handleDownloadRequest', () => {
       deps,
     );
     expect(result.status).toBe(200);
-    expect(result.body).toEqual({ url: RELEASES_URL, filename: '', version: '', direct: false });
+    expect(result.body).toEqual({ pending: true, emailed: true });
     expect(recorded).toHaveLength(0);
     expect(counts).toHaveLength(0);
   });
@@ -401,19 +384,20 @@ describe('handleDownloadRequest', () => {
     expect(counts[0]?.since.toISOString()).toBe('2026-11-02T11:00:00.000Z');
   });
 
-  it('still returns the file when the database fails to count', async () => {
+  it('still goes ahead when the database fails to count', async () => {
     const { deps, logs } = setup({}, { countRecent: () => Promise.reject(new Error('db down')) });
     const result = await handleDownloadRequest({ headers: headers(), bodyText: body(valid) }, deps);
     expect(result.status).toBe(200);
-    expect(result.body).toMatchObject({ direct: true });
+    expect(result.body).toEqual({ pending: true, emailed: true });
     expect(logs).toEqual(['Could not check the download rate limit.']);
   });
 
-  it('still returns the file when the database fails to record', async () => {
+  it('asks the visitor to try again when the database fails to record, and sends nothing', async () => {
     const { deps, logs } = setup({}, { record: () => Promise.reject(new Error('db down')) });
     const result = await handleDownloadRequest({ headers: headers(), bodyText: body(valid) }, deps);
-    expect(result.status).toBe(200);
-    expect(result.body).toMatchObject({ direct: true });
+    expect(result.status).toBe(503);
+    expect(JSON.stringify(result.body)).toMatch(/try again/);
+    expect(result.email).toBeUndefined();
     expect(logs).toEqual(['Could not record a download.']);
   });
 
@@ -506,8 +490,8 @@ describe('handleDownloadRequest', () => {
     expect(recorded).toHaveLength(0);
   });
 
-  describe('the thank you email job', () => {
-    it('asks for an email with the details of the download', async () => {
+  describe('the confirm email job', () => {
+    it('asks for an email with the link token and nothing about a file', async () => {
       const { deps } = setup();
       const result = await handleDownloadRequest(
         { headers: headers(), bodyText: body(valid) },
@@ -517,14 +501,8 @@ describe('handleDownloadRequest', () => {
         to: 'ada@example.com',
         name: 'Ada Lovelace',
         os: 'windows',
-        arch: null,
-        updatesOptIn: false,
-        direct: true,
-        filename: 'Scrim-1.2.3-x64.exe',
-        version: '1.2.3',
-        url: release.assets[0]?.url,
         unsubscribeToken: TOKEN,
-        verifyToken: null,
+        verifyToken: 'verify-token',
         downloadId: 'download-1',
         timeZone: 'UTC',
       });
@@ -544,21 +522,7 @@ describe('handleDownloadRequest', () => {
       expect(fake.email?.timeZone).toBe('UTC');
     });
 
-    it('asks for an email even when the download points at the Releases page', async () => {
-      const { deps } = setup({ getRelease: () => Promise.resolve(null) });
-      const result = await handleDownloadRequest(
-        { headers: headers(), bodyText: body(valid) },
-        deps,
-      );
-      expect(result.email).toMatchObject({
-        direct: false,
-        url: RELEASES_URL,
-        filename: '',
-        version: '',
-      });
-    });
-
-    it('sends at most one email per address per hour', async () => {
+    it('sends at most one email per address per hour, and says the first one is on its way', async () => {
       const { deps } = setup(
         {},
         { record: () => Promise.resolve({ ...RECORDED, emailedRecently: true }) },
@@ -568,16 +532,7 @@ describe('handleDownloadRequest', () => {
         deps,
       );
       expect(result.status).toBe(200);
-      expect(result.email).toBeUndefined();
-    });
-
-    it('sends no email when the download could not be recorded, as there is no unsubscribe token', async () => {
-      const { deps } = setup({}, { record: () => Promise.reject(new Error('db down')) });
-      const result = await handleDownloadRequest(
-        { headers: headers(), bodyText: body(valid) },
-        deps,
-      );
-      expect(result.status).toBe(200);
+      expect(result.body).toEqual({ pending: true, emailed: false });
       expect(result.email).toBeUndefined();
     });
 
@@ -662,16 +617,12 @@ describe('handleDownloadRequest email checks', () => {
     expect(looked).toBe(false);
   });
 
-  it('hands the confirm token to the email, and none once the person has confirmed', async () => {
+  it('hands the confirm token to the email', async () => {
     const first = setup(
       {},
-      { record: () => Promise.resolve({ ...RECORDED, verifyToken: 'verify-token' }) },
+      { record: () => Promise.resolve({ ...RECORDED, verifyToken: 'another-token' }) },
     );
     const sent = await send(first.deps, 'ada@example.com');
-    expect(sent.email?.verifyToken).toBe('verify-token');
-
-    const second = setup();
-    const again = await send(second.deps, 'ada@example.com');
-    expect(again.email?.verifyToken).toBeNull();
+    expect(sent.email?.verifyToken).toBe('another-token');
   });
 });

@@ -5,13 +5,16 @@ import { MAX_BODY_BYTES, handleDownloadRequest } from '@/server/downloads';
 import { getServerEnv, isLocalSite } from '@/server/env';
 import { getTransport } from '@/server/mail';
 import { fetchLatestRelease } from '@/server/releases';
-import { sendDownloadEmailJob } from '@/server/send-download-email';
+import { sendConfirmEmail } from '@/server/send-download-email';
 import { siteConfig } from '@/site.config';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-/** Records a download and answers with the file to fetch. All the logic is in `server/downloads`. */
+/**
+ * Takes a download request and emails a confirm link. It never answers with the file: that comes
+ * from `/api/verify`, after the visitor opens the link. All the logic is in `server/downloads`.
+ */
 export async function POST(request: Request): Promise<Response> {
   const declared = Number(request.headers.get('content-length') ?? '0');
   if (declared > MAX_BODY_BYTES) {
@@ -31,7 +34,6 @@ export async function POST(request: Request): Promise<Response> {
         ? {}
         : { checkEmailDomain: (domain: string) => checkDomainMail(domain) }),
       ipSecret: env.IP_HASH_SECRET,
-      releasesUrl: siteConfig.releasesUrl,
       siteOrigin: new URL(env.SITE_URL).origin,
       log: (message) => {
         console.warn(message);
@@ -40,12 +42,13 @@ export async function POST(request: Request): Promise<Response> {
   );
 
   // The email goes out after the response, so the visitor never waits on the mail provider. A
-  // failed email is logged without any personal data and never touches the download.
+  // failed email is logged without any personal data, and the visitor can ask again, because the
+  // hourly limit only counts emails that were sent.
   const job = result.email;
   if (job !== undefined) {
     after(async () => {
       try {
-        await sendDownloadEmailJob(job, {
+        await sendConfirmEmail(job, {
           mail: getTransport(),
           from: env.MAIL_FROM,
           replyTo: siteConfig.contactInbox,
@@ -53,7 +56,7 @@ export async function POST(request: Request): Promise<Response> {
           markSent: (downloadId) => store.markEmailSent(downloadId),
         });
       } catch {
-        console.warn('Could not send the download email.');
+        console.warn('Could not send the confirm email.');
       }
     });
   }

@@ -10,6 +10,8 @@ const EMAIL_WINDOW_MS = 60 * 60 * 1000;
 
 const OS = { windows: Os.WINDOWS, macos: Os.MACOS, linux: Os.LINUX } as const;
 const ARCH = { x64: Arch.X64, arm64: Arch.ARM64 } as const;
+const OS_BACK = { WINDOWS: 'windows', MACOS: 'macos', LINUX: 'linux' } as const;
+const ARCH_BACK = { X64: 'x64', ARM64: 'arm64' } as const;
 
 /** The real store: people and downloads in Postgres. */
 export function prismaDownloadStore(): DownloadStore {
@@ -38,21 +40,38 @@ export function prismaDownloadStore(): DownloadStore {
         },
         select: { id: true },
       });
-      const download = await db.download.create({
-        data: {
-          personId: person.id,
-          os: OS[entry.os],
-          arch: entry.arch === null ? null : ARCH[entry.arch],
-          version: entry.version,
-          ipHash: entry.ipHash,
-          userAgent: entry.userAgent,
-        },
+
+      // One waiting request per person. Asking again before confirming changes that request, so a
+      // person who tries twice is still one download once they confirm.
+      const choice = {
+        os: OS[entry.os],
+        arch: entry.arch === null ? null : ARCH[entry.arch],
+        format: entry.format,
+        version: entry.version,
+        ipHash: entry.ipHash,
+        userAgent: entry.userAgent,
+      };
+      const waiting = await db.download.findFirst({
+        where: { personId: person.id, confirmedAt: null },
+        orderBy: { createdAt: 'desc' },
         select: { id: true },
       });
+      const download =
+        waiting === null
+          ? await db.download.create({
+              data: { personId: person.id, ...choice },
+              select: { id: true },
+            })
+          : await db.download.update({
+              where: { id: waiting.id },
+              data: choice,
+              select: { id: true },
+            });
+
       return {
         downloadId: download.id,
         unsubscribeToken: person.unsubscribeToken,
-        verifyToken: person.emailVerifiedAt === null ? person.verifyToken : null,
+        verifyToken: person.verifyToken,
         emailedRecently: emailed !== null,
       };
     },
@@ -66,10 +85,7 @@ export function prismaDownloadStore(): DownloadStore {
   };
 }
 
-const OS_BACK = { WINDOWS: 'windows', MACOS: 'macos', LINUX: 'linux' } as const;
-const ARCH_BACK = { X64: 'x64', ARM64: 'arm64' } as const;
-
-/** Confirms an address, once, and hands back what the owner's note needs. */
+/** Confirms an address and the person's latest request, and hands back what they asked for. */
 export function prismaVerifyStore(): VerifyStore {
   return {
     async verify(token) {
@@ -78,28 +94,34 @@ export function prismaVerifyStore(): VerifyStore {
         where: { verifyToken: token },
         include: { downloads: { orderBy: { createdAt: 'desc' }, take: 1 } },
       });
-      if (person === null) return { kind: 'unknown' };
-      if (person.emailVerifiedAt !== null) return { kind: 'already' };
+      const latest = person?.downloads[0];
+      if (person === null || latest === undefined) return { kind: 'unknown' };
 
-      // Only the request that flips the column sends the note, so a double click cannot send two.
-      const { count } = await db.person.updateMany({
+      await db.person.updateMany({
         where: { id: person.id, emailVerifiedAt: null },
         data: { emailVerifiedAt: new Date() },
       });
-      if (count === 0) return { kind: 'already' };
+      // Only the press that flips the column counts as new, so a double click sends one email and
+      // adds one to the count.
+      const { count } = await db.download.updateMany({
+        where: { id: latest.id, confirmedAt: null },
+        data: { confirmedAt: new Date() },
+      });
 
-      const latest = person.downloads[0];
       return {
-        kind: 'verified',
-        note: {
-          to: person.email,
+        kind: 'confirmed',
+        request: {
+          firstTime: count > 0,
+          email: person.email,
           name: person.name,
-          os: latest === undefined ? 'windows' : OS_BACK[latest.os],
-          arch: latest?.arch == null ? null : ARCH_BACK[latest.arch],
           updatesOptIn: person.updatesOptIn,
-          version: latest?.version ?? '',
-          verified: true,
-          ...(latest === undefined ? {} : { downloadedAt: latest.createdAt }),
+          unsubscribeToken: person.unsubscribeToken,
+          downloadId: latest.id,
+          askedAt: latest.createdAt,
+          os: OS_BACK[latest.os],
+          arch: latest.arch === null ? null : ARCH_BACK[latest.arch],
+          format: latest.format === 'appimage' || latest.format === 'deb' ? latest.format : null,
+          version: latest.version,
         },
       };
     },

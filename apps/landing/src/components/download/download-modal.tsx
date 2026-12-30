@@ -1,18 +1,16 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Check, Download, X } from 'lucide-react';
+import { Download, Mail, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import type { z } from 'zod';
 import {
   downloadRequestSchema,
-  type DownloadResponse,
+  type PendingResponse,
   type SystemValue,
 } from '@/lib/download-request';
 import { SYSTEMS } from '@/lib/systems';
-import { siteConfig } from '@/site.config';
-import { MaltLink } from '../malt-link';
 import { OsIcon } from '../os-icons';
 import { usePlatform } from '../use-platform';
 import styles from './download-modal.module.css';
@@ -29,10 +27,10 @@ type FormInput = z.input<typeof downloadRequestSchema>;
 type FormOutput = z.output<typeof downloadRequestSchema>;
 
 type View =
-  { kind: 'form' } | { kind: 'done'; result: DownloadResponse; os: SystemValue; firstName: string };
+  | { kind: 'form' }
+  | { kind: 'sent'; email: string; emailed: boolean; os: SystemValue; firstName: string };
 
-const GENERIC_ERROR =
-  'Something went wrong on our side. You can still get Scrim from the Releases page.';
+const GENERIC_ERROR = 'Something went wrong on our side. Please try again in a moment.';
 
 /**
  * Widens a value to "or nothing". The schema says the system is required, but until the visitor
@@ -52,19 +50,6 @@ function hasNoChoice(value: unknown): boolean {
 
 function systemName(os: SystemValue): string {
   return SYSTEMS.find((system) => system.os === os)?.name ?? os;
-}
-
-/** Starts a file download without leaving the page. */
-function startDownload(url: string, filename: string): void {
-  const link = document.createElement('a');
-  link.href = url;
-  link.rel = 'noopener';
-  if (filename !== '') {
-    link.download = filename;
-  }
-  document.body.append(link);
-  link.click();
-  link.remove();
 }
 
 /**
@@ -140,7 +125,7 @@ export function DownloadModal({ open, initialOs, onClose }: DownloadModalProps) 
 
   // After success, move focus to the heading so screen readers announce it.
   useEffect(() => {
-    if (view.kind === 'done') {
+    if (view.kind === 'sent') {
       heading.current?.focus();
     }
   }, [view.kind]);
@@ -164,13 +149,13 @@ export function DownloadModal({ open, initialOs, onClose }: DownloadModalProps) 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request),
       });
-      const result = (await response.json()) as DownloadResponse & {
+      const result = (await response.json()) as Partial<PendingResponse> & {
         error?: string;
         fields?: Record<string, string>;
       };
       if (!response.ok) {
-        // A message under a field says it all. The general message, with its Releases link, is for
-        // failures that no field explains, such as a busy server or too many tries.
+        // A message under a field says it all. The general message is for failures that no field
+        // explains, such as a busy server or too many tries.
         let underAField = false;
         for (const [field, message] of Object.entries(result.fields ?? {})) {
           if (field === 'name' || field === 'email' || field === 'os') {
@@ -181,17 +166,14 @@ export function DownloadModal({ open, initialOs, onClose }: DownloadModalProps) 
         if (!underAField) setFormError(result.error ?? GENERIC_ERROR);
         return;
       }
+      // Nothing downloads yet. The file comes after the visitor opens the link in their email.
       setView({
-        kind: 'done',
-        result,
+        kind: 'sent',
+        email: data.email,
+        emailed: result.emailed !== false,
         os: data.os,
         firstName: data.name.split(/\s+/)[0] ?? data.name,
       });
-      if (result.direct) {
-        startDownload(result.url, result.filename);
-      } else {
-        window.open(result.url, '_blank', 'noopener,noreferrer');
-      }
     } catch {
       setFormError(GENERIC_ERROR);
     }
@@ -332,11 +314,7 @@ export function DownloadModal({ open, initialOs, onClose }: DownloadModalProps) 
 
             {formError === '' ? null : (
               <p className={styles.formError} role="alert">
-                {formError}{' '}
-                <a href={siteConfig.releasesUrl} target="_blank" rel="noopener noreferrer">
-                  Open the Releases page
-                  <span className="visually-hidden"> (opens in a new tab)</span>
-                </a>
+                {formError}
               </p>
             )}
 
@@ -346,11 +324,12 @@ export function DownloadModal({ open, initialOs, onClose }: DownloadModalProps) 
               ) : (
                 <OsIcon os={os} size={20} />
               )}
-              {isSubmitting ? 'Starting your download...' : 'Download'}
+              {isSubmitting ? 'Sending your link...' : 'Download'}
             </button>
 
             <p className={styles.privacy}>
-              We collect your name, email and OS type to count the number of downloads.{' '}
+              We email you a link to confirm your address, and your download starts when you open
+              it. We collect your name, email and OS type to count the number of downloads.{' '}
               <a href="/privacy" target="_blank" rel="noopener noreferrer">
                 Read our privacy policy
                 <span className="visually-hidden"> (opens in a new tab)</span>
@@ -361,34 +340,28 @@ export function DownloadModal({ open, initialOs, onClose }: DownloadModalProps) 
         ) : (
           <div className={styles.done}>
             <span className={styles.tick} aria-hidden="true">
-              <Check size={32} strokeWidth={3} />
+              <Mail size={32} strokeWidth={2.5} />
             </span>
             <h2 id={titleId} className={styles.title} ref={heading} tabIndex={-1}>
-              {view.result.direct
-                ? 'Your download is starting.'
-                : 'Get Scrim from the Releases page.'}
+              Check your email.
             </h2>
-            {view.result.direct ? (
-              <p className={styles.intro}>
-                Thanks, {view.firstName}. {view.result.filename}
-                {view.result.version === '' ? '' : ` (version ${view.result.version})`} should begin
-                downloading in a moment.
-              </p>
-            ) : (
-              <p className={styles.intro}>
-                Thanks, {view.firstName}. We could not find a file for {systemName(view.os)} to
-                download directly, so we are opening the Releases page, where every installer is
-                published.
-              </p>
-            )}
-            <a
+            <p className={styles.intro}>
+              {view.emailed
+                ? `Thanks, ${view.firstName}. We sent a link to ${view.email}. Open it to start your download of Scrim for ${systemName(view.os)}.`
+                : `Thanks, ${view.firstName}. We already sent a link to ${view.email} a moment ago. Open it to start your download of Scrim for ${systemName(view.os)}.`}
+            </p>
+            <p className={styles.intro}>
+              It can take a minute to arrive. If you do not see it, look in your spam folder.
+            </p>
+            <button
+              type="button"
               className={styles.again}
-              href={view.result.url}
-              {...(view.result.direct ? {} : { target: '_blank', rel: 'noopener noreferrer' })}
+              onClick={() => {
+                setView({ kind: 'form' });
+              }}
             >
-              {view.result.direct ? 'Nothing happened? Download again' : 'Open the Releases page'}
-            </a>
-            <MaltLink className={styles.support} label="Show your Support" icon="heart" />
+              Wrong address? Use a different email
+            </button>
             <button type="button" className={styles.submit} onClick={onClose}>
               Close
             </button>

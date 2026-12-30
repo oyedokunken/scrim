@@ -1,35 +1,66 @@
 import 'server-only';
 import { z } from 'zod';
+import { matchAsset } from '@/lib/asset-match';
+import type { ConfirmedResponse, DownloadResponse } from '@/lib/download-request';
 import { isOwnOrigin } from '@/lib/origins';
-import type { OwnerNoteJob } from './downloads';
+import type { EmailJob, OwnerNoteJob } from './downloads';
+import type { LatestRelease } from './releases';
 
 export const verifySchema = z.strictObject({
   token: z.uuid('That confirm link is not valid.'),
 });
 
+/** What the person behind a confirm link asked for, and who they are. */
+export interface ConfirmedRequest {
+  /** True the first time this request is confirmed. A second press of the link is not. */
+  firstTime: boolean;
+  email: string;
+  name: string;
+  updatesOptIn: boolean;
+  unsubscribeToken: string;
+  downloadId: string;
+  /** When the download was asked for. */
+  askedAt: Date;
+  os: 'windows' | 'macos' | 'linux';
+  arch: 'x64' | 'arm64' | null;
+  format: 'appimage' | 'deb' | null;
+  version: string;
+}
+
 /** What confirming an address found. */
-export type VerifyOutcome =
-  { kind: 'unknown' } | { kind: 'already' } | { kind: 'verified'; note: OwnerNoteJob };
+export type VerifyOutcome = { kind: 'unknown' } | { kind: 'confirmed'; request: ConfirmedRequest };
 
 export interface VerifyStore {
-  /** Marks the address behind a token as confirmed, once. */
+  /** Marks the address behind a token as confirmed and the person's latest request with it. */
   verify(token: string): Promise<VerifyOutcome>;
+}
+
+export interface VerifyDeps {
+  store: VerifyStore;
+  getRelease: () => Promise<LatestRelease | null>;
+  releasesUrl: string;
+  siteOrigin: string;
+  log?: (message: string) => void;
 }
 
 export interface VerifyResult {
   status: number;
-  body: { ok: true; already: boolean } | { error: string };
-  /** Present the first time an address is confirmed, so the owner can be told. */
+  body: ConfirmedResponse | { error: string };
+  /** Present the first time a request is confirmed, so the owner can be told. */
   note?: OwnerNoteJob;
+  /** Present the first time a request is confirmed, so the visitor gets the thank you email. */
+  email?: EmailJob;
 }
 
 /**
- * Confirms an email address. Like unsubscribing, it only runs for a POST from our own page, because
- * mail scanners open every link in a message and a GET must never change anything.
+ * Confirms an email address and answers with the file to download. Like unsubscribing, it only
+ * runs for a POST from our own page, because mail scanners open every link in a message and a GET
+ * must never change anything. The file is named only here, so nobody gets it without a working
+ * link from their own inbox.
  */
 export async function handleVerify(
   input: { headers: Headers; bodyText: string },
-  deps: { store: VerifyStore; siteOrigin: string; log?: (message: string) => void },
+  deps: VerifyDeps,
 ): Promise<VerifyResult> {
   if (!(input.headers.get('content-type') ?? '').toLowerCase().includes('application/json')) {
     return { status: 415, body: { error: 'Send the request as JSON.' } };
@@ -65,10 +96,57 @@ export async function handleVerify(
       status: 404,
       body: {
         error:
-          'This confirm link is not valid, or it has expired. Download Scrim again to get a new one.',
+          'This confirm link is not valid, or it has expired. Ask for Scrim again to get a new one.',
       },
     };
   }
-  if (outcome.kind === 'already') return { status: 200, body: { ok: true, already: true } };
-  return { status: 200, body: { ok: true, already: false }, note: outcome.note };
+
+  const { request } = outcome;
+  const release = await deps.getRelease();
+  const asset =
+    release === null
+      ? null
+      : matchAsset(release.assets, {
+          os: request.os,
+          arch: request.arch ?? undefined,
+          format: request.format ?? undefined,
+        });
+  const download: DownloadResponse = {
+    url: asset?.url ?? deps.releasesUrl,
+    filename: asset?.name ?? '',
+    version: release?.version ?? '',
+    direct: asset !== null,
+  };
+
+  const body: ConfirmedResponse = { ok: true, os: request.os, download };
+  if (!request.firstTime) return { status: 200, body };
+
+  return {
+    status: 200,
+    body,
+    note: {
+      to: request.email,
+      name: request.name,
+      os: request.os,
+      arch: request.arch,
+      updatesOptIn: request.updatesOptIn,
+      version: download.version === '' ? request.version : download.version,
+      verified: true,
+      downloadedAt: request.askedAt,
+    },
+    email: {
+      to: request.email,
+      name: request.name,
+      os: request.os,
+      arch: request.arch,
+      updatesOptIn: request.updatesOptIn,
+      direct: download.direct,
+      filename: download.filename,
+      version: download.version,
+      url: download.url,
+      unsubscribeToken: request.unsubscribeToken,
+      downloadId: request.downloadId,
+      timeZone: 'UTC',
+    },
+  };
 }

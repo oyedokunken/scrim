@@ -23,18 +23,13 @@ interface Reply {
 }
 
 /** Stands in for the API and for the installer, so no test writes to the real database. */
-async function mockServer(page: Page, baseURL: string, reply: Reply = {}) {
+async function mockServer(page: Page, _baseURL: string, reply: Reply = {}) {
   const requests: Record<string, unknown>[] = [];
   await page.route('**/api/downloads', async (route) => {
     requests.push(route.request().postDataJSON() as Record<string, unknown>);
     await route.fulfill({
       status: reply.status ?? 200,
-      json: reply.body ?? {
-        url: `${baseURL}/fake-installer.exe`,
-        filename: 'Scrim-1.0.0-x64.exe',
-        version: '1.0.0',
-        direct: true,
-      },
+      json: reply.body ?? { pending: true, emailed: true },
     });
   });
   await page.route('**/fake-installer.exe', async (route) => {
@@ -354,36 +349,33 @@ test.describe('the form', () => {
   });
 });
 
-test.describe('starting the download', () => {
-  test('sends the form, starts the file and shows the success view with Support', async ({
+test.describe('asking for the download', () => {
+  const sendButton = (page: Page) =>
+    dialog(page).getByRole('button', { name: 'Download', exact: true });
+  const checkEmail = (page: Page) =>
+    dialog(page).getByRole('heading', { name: 'Check your email.' });
+
+  test('sends the form and says to check the email, and no file starts', async ({
     page,
     baseURL,
   }) => {
+    let downloaded = false;
+    page.on('download', () => {
+      downloaded = true;
+    });
     const requests = await mockServer(page, baseURL ?? '');
     await openDialog(page);
     await fillIn(page);
-    const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      dialog(page).getByRole('button', { name: 'Download', exact: true }).click(),
-    ]);
-    expect(download.suggestedFilename()).toBe('Scrim-1.0.0-x64.exe');
+    await sendButton(page).click();
 
-    await expect(
-      dialog(page).getByRole('heading', { name: 'Your download is starting.' }),
-    ).toBeVisible();
-    await expect(dialog(page).getByText(/Thanks, Ada\./)).toBeVisible();
-    await expect(
-      dialog(page).getByText(/Scrim-1\.0\.0-x64\.exe \(version 1\.0\.0\)/),
-    ).toBeVisible();
-    await expect(
-      dialog(page).getByRole('heading', { name: 'Your download is starting.' }),
-    ).toBeFocused();
-
-    const support = dialog(page).getByRole('link', { name: /Show your Support/ });
-    await expect(support).toBeVisible();
-    await expect(support).toHaveAttribute('href', MALT);
-    await expect(support).toHaveAttribute('target', '_blank');
-    await expect(support).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(checkEmail(page)).toBeVisible();
+    await expect(checkEmail(page)).toBeFocused();
+    await expect(dialog(page).getByText(/We sent a link to ada@example\.com/)).toBeVisible();
+    await expect(dialog(page).getByText(/look in your spam folder/)).toBeVisible();
+    // Nothing downloads, and no Releases link is offered in its place.
+    await page.waitForTimeout(500);
+    expect(downloaded).toBe(false);
+    await expect(dialog(page).getByRole('link', { name: /Releases/ })).toHaveCount(0);
 
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({
@@ -394,16 +386,25 @@ test.describe('starting the download', () => {
     });
   });
 
+  test('says a link was already sent when the server says so', async ({ page, baseURL }) => {
+    await mockServer(page, baseURL ?? '', { body: { pending: true, emailed: false } });
+    await openDialog(page);
+    await fillIn(page);
+    await sendButton(page).click();
+    await expect(checkEmail(page)).toBeVisible();
+    await expect(
+      dialog(page).getByText(/We already sent a link to ada@example\.com/),
+    ).toBeVisible();
+  });
+
   test('sends the system and the opt in the visitor chose', async ({ browser, baseURL }) => {
     const page = await visitorOn(browser, 'windows');
     const requests = await mockServer(page, baseURL ?? '');
     await openDialog(page);
     await fillIn(page, '  Ada  ', '  ADA@Example.com ');
     await dialog(page).getByLabel('Email me when a new version is out').check();
-    await Promise.all([
-      page.waitForEvent('download'),
-      dialog(page).getByRole('button', { name: 'Download', exact: true }).click(),
-    ]);
+    await sendButton(page).click();
+    await expect(checkEmail(page)).toBeVisible();
     expect(requests[0]).toMatchObject({
       name: 'Ada',
       email: 'ada@example.com',
@@ -414,61 +415,46 @@ test.describe('starting the download', () => {
     await page.context().close();
   });
 
-  test('a Mac visitor with no matching installer is sent to the Releases page', async ({
+  test('a Mac visitor is told the same, and the request names macOS', async ({
     browser,
     baseURL,
   }) => {
     const page = await visitorOn(browser, 'macos');
-    const requests = await mockServer(page, baseURL ?? '', {
-      body: { url: RELEASES, filename: '', version: '', direct: false },
-    });
+    const requests = await mockServer(page, baseURL ?? '');
     await openDialog(page);
     await fillIn(page, 'Ada', 'ada@example.com');
-    await dialog(page).getByRole('button', { name: 'Download', exact: true }).click();
-    await expect(
-      dialog(page).getByRole('heading', { name: 'Get Scrim from the Releases page.' }),
-    ).toBeVisible();
-    await expect(dialog(page).getByRole('link', { name: 'Open the Releases page' })).toBeVisible();
+    await sendButton(page).click();
+    await expect(checkEmail(page)).toBeVisible();
+    await expect(dialog(page).getByText(/Scrim for macOS/)).toBeVisible();
     expect(requests[0]).toMatchObject({ os: 'macos' });
     await page.context().close();
   });
 
-  test('shows the Support button on the success view even without a file to download', async ({
+  test('a wrong address can be fixed without typing everything again', async ({
     page,
     baseURL,
   }) => {
-    await mockServer(page, baseURL ?? '', {
-      body: { url: RELEASES, filename: '', version: '', direct: false },
-    });
-    await page
-      .context()
-      .route('https://github.com/**', (route) =>
-        route.fulfill({ status: 200, contentType: 'text/html', body: '<p>releases</p>' }),
-      );
+    await mockServer(page, baseURL ?? '');
     await openDialog(page);
-    await fillIn(page);
-    await dialog(page).getByRole('button', { name: 'Download', exact: true }).click();
-    await expect(
-      dialog(page).getByRole('heading', { name: 'Get Scrim from the Releases page.' }),
-    ).toBeVisible();
-    await expect(dialog(page).getByText(/every installer is published/)).toBeVisible();
-    await expect(
-      dialog(page).getByRole('link', { name: /Open the Releases page/ }),
-    ).toHaveAttribute('href', RELEASES);
-    await expect(dialog(page).getByRole('link', { name: /Show your Support/ })).toBeVisible();
+    await fillIn(page, 'Ada', 'ada@exmaple.com');
+    await sendButton(page).click();
+    await expect(checkEmail(page)).toBeVisible();
+    await dialog(page)
+      .getByRole('button', { name: /Use a different email/ })
+      .click();
+    await expect(dialog(page).getByLabel('Your name')).toHaveValue('Ada');
+    await expect(dialog(page).getByLabel('Your email')).toHaveValue('ada@exmaple.com');
   });
 
-  test('closing the success view returns focus to the button that opened the dialog', async ({
+  test('closing the view returns focus to the button that opened the dialog', async ({
     page,
     baseURL,
   }) => {
     await mockServer(page, baseURL ?? '');
     await openDialog(page);
     await fillIn(page);
-    await Promise.all([
-      page.waitForEvent('download'),
-      dialog(page).getByRole('button', { name: 'Download', exact: true }).click(),
-    ]);
+    await sendButton(page).click();
+    await expect(checkEmail(page)).toBeVisible();
     await dialog(page).getByRole('button', { name: 'Close', exact: true }).last().click();
     await expect(dialog(page)).toBeHidden();
     await expect(heroButton(page)).toBeFocused();
@@ -487,10 +473,7 @@ test.describe('starting the download', () => {
 });
 
 test.describe('when something goes wrong', () => {
-  test('a rate limit is explained and the Releases page is still offered', async ({
-    page,
-    baseURL,
-  }) => {
+  test('a rate limit is explained, with no Releases link', async ({ page, baseURL }) => {
     await mockServer(page, baseURL ?? '', {
       status: 429,
       body: { error: 'Too many downloads from this network. Please try again in an hour.' },
@@ -499,10 +482,7 @@ test.describe('when something goes wrong', () => {
     await fillIn(page);
     await dialog(page).getByRole('button', { name: 'Download', exact: true }).click();
     await expect(dialog(page).getByRole('alert')).toContainText('try again in an hour');
-    await expect(dialog(page).getByRole('alert').getByRole('link')).toHaveAttribute(
-      'href',
-      RELEASES,
-    );
+    await expect(dialog(page).getByRole('link', { name: /Releases page/ })).toHaveCount(0);
     await expect(dialog(page).getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
   });
 
@@ -526,18 +506,15 @@ test.describe('when something goes wrong', () => {
     await expect(dialog(page).getByRole('link', { name: /Releases page/ })).toHaveCount(0);
   });
 
-  test('a network failure never blocks the download: the Releases page is offered', async ({
+  test('a network failure asks the visitor to try again, with no Releases link', async ({
     page,
   }) => {
     await page.route('**/api/downloads', (route) => route.abort('failed'));
     await openDialog(page);
     await fillIn(page);
     await dialog(page).getByRole('button', { name: 'Download', exact: true }).click();
-    await expect(dialog(page).getByRole('alert')).toContainText('You can still get Scrim');
-    await expect(dialog(page).getByRole('alert').getByRole('link')).toHaveAttribute(
-      'href',
-      RELEASES,
-    );
+    await expect(dialog(page).getByRole('alert')).toContainText('Please try again in a moment');
+    await expect(dialog(page).getByRole('link', { name: /Releases page/ })).toHaveCount(0);
   });
 
   test('the button is disabled while the request is running', async ({ page }) => {
@@ -549,24 +526,15 @@ test.describe('when something goes wrong', () => {
       await held;
       await route.fulfill({
         status: 200,
-        json: { url: RELEASES, filename: '', version: '', direct: false },
+        json: { pending: true, emailed: true },
       });
     });
-    await page
-      .context()
-      .route('https://github.com/**', (route) =>
-        route.fulfill({ status: 200, contentType: 'text/html', body: '<p>releases</p>' }),
-      );
     await openDialog(page);
     await fillIn(page);
     await dialog(page).getByRole('button', { name: 'Download', exact: true }).click();
-    await expect(
-      dialog(page).getByRole('button', { name: /Starting your download/ }),
-    ).toBeDisabled();
+    await expect(dialog(page).getByRole('button', { name: /Sending your link/ })).toBeDisabled();
     release();
-    await expect(
-      dialog(page).getByRole('heading', { name: 'Get Scrim from the Releases page.' }),
-    ).toBeVisible();
+    await expect(dialog(page).getByRole('heading', { name: 'Check your email.' })).toBeVisible();
   });
 });
 
@@ -622,10 +590,8 @@ test.describe('keyboard and focus', () => {
 
     const submit = dialog(page).getByRole('button', { name: 'Download', exact: true });
     await submit.focus();
-    await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
-    await expect(
-      dialog(page).getByRole('heading', { name: 'Your download is starting.' }),
-    ).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(dialog(page).getByRole('heading', { name: 'Check your email.' })).toBeVisible();
   });
 
   test('the page behind the dialog does not scroll', async ({ page }) => {
@@ -653,13 +619,8 @@ test.describe('accessibility of the dialog', () => {
     await mockServer(page, baseURL ?? '');
     await openDialog(page);
     await fillIn(page);
-    await Promise.all([
-      page.waitForEvent('download'),
-      dialog(page).getByRole('button', { name: 'Download', exact: true }).click(),
-    ]);
-    await expect(
-      dialog(page).getByRole('heading', { name: 'Your download is starting.' }),
-    ).toBeVisible();
+    await dialog(page).getByRole('button', { name: 'Download', exact: true }).click();
+    await expect(dialog(page).getByRole('heading', { name: 'Check your email.' })).toBeVisible();
     const results = await new AxeBuilder({ page }).analyze();
     expect(results.violations).toEqual([]);
   });
@@ -670,6 +631,123 @@ test.describe('accessibility of the dialog', () => {
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(0);
+  });
+});
+
+test.describe('the confirm page', () => {
+  const TOKEN = '11111111-1111-4111-8111-111111111111';
+  const confirmed = (baseURL: string, direct = true) => ({
+    ok: true,
+    os: 'windows',
+    download: direct
+      ? {
+          url: `${baseURL}/fake-installer.exe`,
+          filename: 'Scrim-1.0.0-x64.exe',
+          version: '1.0.0',
+          direct: true,
+        }
+      : { url: RELEASES, filename: '', version: '', direct: false },
+  });
+
+  async function stubInstaller(page: Page) {
+    await page.route('**/fake-installer.exe', (route) =>
+      route.fulfill({
+        status: 200,
+        headers: {
+          'content-type': 'application/octet-stream',
+          'content-disposition': 'attachment; filename="Scrim-1.0.0-x64.exe"',
+        },
+        body: 'installer',
+      }),
+    );
+  }
+
+  test('does nothing when it is only opened, because mail scanners open every link', async ({
+    page,
+  }) => {
+    const calls: string[] = [];
+    await page.route('**/api/verify', async (route) => {
+      calls.push(route.request().method());
+      await route.fulfill({ status: 200, json: {} });
+    });
+    await page.goto(`/verify?token=${TOKEN}`);
+    await expect(page.getByRole('heading', { name: 'Confirm your email' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(calls).toEqual([]);
+  });
+
+  test('confirms with a POST, then starts the download and shows the first run help', async ({
+    page,
+    baseURL,
+  }) => {
+    const calls: { method: string; body: unknown }[] = [];
+    await stubInstaller(page);
+    await page.route('**/api/verify', async (route) => {
+      calls.push({
+        method: route.request().method(),
+        body: route.request().postDataJSON() as unknown,
+      });
+      await route.fulfill({ status: 200, json: confirmed(baseURL ?? '') });
+    });
+    await page.goto(`/verify?token=${TOKEN}`);
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Confirm and download' }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('Scrim-1.0.0-x64.exe');
+    await expect(
+      page.getByText(/Your email is confirmed. Your download is starting./),
+    ).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Getting started on Windows' })).toBeVisible();
+    await expect(
+      page.locator('#main').getByRole('link', { name: /Show your Support/ }),
+    ).toHaveAttribute('href', MALT);
+    expect(calls).toEqual([{ method: 'POST', body: { token: TOKEN } }]);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  });
+
+  test('points at the Releases page when there is no installer for the system', async ({
+    page,
+    baseURL,
+  }) => {
+    await page.route('**/api/verify', (route) =>
+      route.fulfill({ status: 200, json: confirmed(baseURL ?? '', false) }),
+    );
+    await page.goto(`/verify?token=${TOKEN}`);
+    await page.getByRole('button', { name: 'Confirm and download' }).click();
+    await expect(page.getByText('Your email is confirmed.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Open the Releases page/ })).toHaveAttribute(
+      'href',
+      RELEASES,
+    );
+  });
+
+  test('says a link has expired and offers no file', async ({ page }) => {
+    await page.route('**/api/verify', (route) =>
+      route.fulfill({
+        status: 404,
+        json: { error: 'This confirm link is not valid, or it has expired.' },
+      }),
+    );
+    await page.goto(`/verify?token=${TOKEN}`);
+    await page.getByRole('button', { name: 'Confirm and download' }).click();
+    await expect(page.locator('p[role="alert"]')).toContainText('expired');
+    await expect(page.getByRole('button', { name: 'Confirm and download' })).toHaveCount(0);
+  });
+
+  test('explains a link with no valid token and shows no button', async ({ page }) => {
+    await page.goto('/verify?token=nope');
+    await expect(page.getByText(/not complete/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Confirm and download' })).toHaveCount(0);
+  });
+
+  test('is kept out of search results and has no GET endpoint that confirms anyone', async ({
+    page,
+    request,
+  }) => {
+    await page.goto(`/verify?token=${TOKEN}`);
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+    expect((await request.get('/api/verify')).status()).toBe(405);
   });
 });
 
