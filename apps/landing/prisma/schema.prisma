@@ -44,11 +44,16 @@ model Download {
   arch        Arch?
   version     String
   ipHash      String
+  // The Linux package the visitor chose, when they chose one.
+  format      String?
   userAgent   String?
   emailSentAt DateTime?
+  // Set when the visitor confirms their email. Only confirmed downloads are counted.
+  confirmedAt DateTime?
   createdAt   DateTime  @default(now())
 
   @@index([personId])
   @@index([createdAt])
   @@index([ipHash, createdAt])
+  @@index([confirmedAt])
 }

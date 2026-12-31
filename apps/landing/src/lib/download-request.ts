@@ -46,3 +46,17 @@ export interface DownloadResponse {
   /** True when `url` is the installer itself, false when it is the Releases page. */
   direct: boolean;
 }
+
+/** What the server answers once it has accepted the form and emailed (or already emailed) a link. */
+export interface PendingResponse {
+  pending: true;
+  /** False when a link was already sent in the last hour, so no second email went out. */
+  emailed: boolean;
+}
+
+/** What confirming an email answers: the system that was asked for, and the file to fetch. */
+export interface ConfirmedResponse {
+  ok: true;
+  os: SystemValue;
+  download: DownloadResponse;
+}

@@ -1,6 +1,5 @@
 import 'server-only';
-import { matchAsset } from '@/lib/asset-match';
-import { downloadRequestSchema, fieldErrors, type DownloadResponse } from '@/lib/download-request';
+import { downloadRequestSchema, fieldErrors, type PendingResponse } from '@/lib/download-request';
 import { resolveTimeZone } from '@/lib/email-date';
 import { emailDomain, isDisposableDomain } from '@/lib/email-domain';
 import { isOwnOrigin } from '@/lib/origins';
@@ -22,6 +21,7 @@ export interface RecordEntry {
   updatesOptIn: boolean;
   os: 'windows' | 'macos' | 'linux';
   arch: 'x64' | 'arm64' | null;
+  format: 'appimage' | 'deb' | null;
   version: string;
   ipHash: string;
   userAgent: string | null;
@@ -32,8 +32,8 @@ export interface RecordResult {
   downloadId: string;
   /** The token behind this person's unsubscribe link. */
   unsubscribeToken: string;
-  /** The token behind the confirm link, or null when this person already confirmed. */
-  verifyToken: string | null;
+  /** The token behind the confirm link. */
+  verifyToken: string;
   /** True when this address was already emailed within the last hour. */
   emailedRecently: boolean;
 }
@@ -45,7 +45,19 @@ export interface DownloadStore {
   markEmailSent(downloadId: string): Promise<void>;
 }
 
-/** Everything needed to send the thank you email after the response has gone out. */
+/** Everything needed to send the confirm link after the response has gone out. */
+export interface ConfirmJob {
+  to: string;
+  name: string;
+  os: 'windows' | 'macos' | 'linux';
+  unsubscribeToken: string;
+  verifyToken: string;
+  downloadId: string;
+  /** The visitor's time zone, only for writing the time in their email. Never stored. */
+  timeZone: string;
+}
+
+/** Everything needed to send the thank you email, once the visitor has confirmed. */
 export interface EmailJob {
   to: string;
   name: string;
@@ -57,8 +69,6 @@ export interface EmailJob {
   version: string;
   url: string;
   unsubscribeToken: string;
-  /** Set when the email should carry a confirm link, null for someone who already confirmed. */
-  verifyToken: string | null;
   downloadId: string;
   /** The visitor's time zone, only for writing the time in their email. Never stored. */
   timeZone: string;
@@ -87,7 +97,6 @@ export interface DownloadDeps {
   checkEmailDomain?: (domain: string) => Promise<'ok' | 'no-mail'>;
   /** The secret that keys the IP hash. */
   ipSecret: string;
-  releasesUrl: string;
   /** The site's own origin, for the same origin check. */
   siteOrigin: string;
   now?: () => Date;
@@ -102,9 +111,9 @@ export interface HandlerInput {
 
 export interface HandlerResult {
   status: number;
-  body: DownloadResponse | { error: string; fields?: Record<string, string> };
-  /** Present when a thank you email should be sent once the response is out. */
-  email?: EmailJob;
+  body: PendingResponse | { error: string; fields?: Record<string, string> };
+  /** Present when the confirm link should be emailed once the response is out. */
+  email?: ConfirmJob;
 }
 
 /**
@@ -149,7 +158,7 @@ export async function handleDownloadRequest(
   if (request.website !== undefined && request.website !== '') {
     return {
       status: 200,
-      body: { url: deps.releasesUrl, filename: '', version: '', direct: false },
+      body: { pending: true, emailed: true },
     };
   }
 
@@ -198,17 +207,11 @@ export async function handleDownloadRequest(
     }
   }
 
+  // The version is recorded with the request. The file itself is only handed out after the
+  // visitor confirms their email, so nothing here names an installer.
   const release = await deps.getRelease();
-  const asset =
-    release === null
-      ? null
-      : matchAsset(release.assets, {
-          os: request.os,
-          arch: request.arch,
-          format: request.format,
-        });
 
-  let recorded: RecordResult | null = null;
+  let recorded: RecordResult;
   try {
     recorded = await deps.store.record({
       email: request.email,
@@ -216,39 +219,32 @@ export async function handleDownloadRequest(
       updatesOptIn: request.updatesOptIn,
       os: request.os,
       arch: request.arch ?? null,
+      format: request.format ?? null,
       version: release?.version ?? 'unreleased',
       ipHash,
       userAgent: truncateUserAgent(headers.get('user-agent')),
     });
   } catch {
+    // Without a record there is no link to send, so the visitor is asked to try again.
     log('Could not record a download.');
+    return {
+      status: 503,
+      body: { error: 'Something went wrong on our side. Please try again in a moment.' },
+    };
   }
 
-  const body: DownloadResponse = {
-    url: asset?.url ?? deps.releasesUrl,
-    filename: asset?.name ?? '',
-    version: release?.version ?? '',
-    direct: asset !== null,
-  };
-
-  // The email needs the unsubscribe token, so it only goes out when the download was recorded.
-  // It is at most one per address per hour, so the form cannot be used to flood someone.
-  if (recorded === null || recorded.emailedRecently) {
-    return { status: 200, body };
+  // The link goes out at most once per address per hour, so the form cannot be used to flood
+  // someone. A second request in that hour is told the first email is already on its way.
+  if (recorded.emailedRecently) {
+    return { status: 200, body: { pending: true, emailed: false } };
   }
   return {
     status: 200,
-    body,
+    body: { pending: true, emailed: true },
     email: {
       to: request.email,
       name: request.name,
       os: request.os,
-      arch: request.arch ?? null,
-      updatesOptIn: request.updatesOptIn,
-      direct: body.direct,
-      filename: body.filename,
-      version: body.version,
-      url: body.url,
       unsubscribeToken: recorded.unsubscribeToken,
       verifyToken: recorded.verifyToken,
       downloadId: recorded.downloadId,

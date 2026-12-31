@@ -1,10 +1,11 @@
 import 'server-only';
+import { renderConfirmEmail } from '@/emails/confirm-email';
 import { renderDownloadEmail } from '@/emails/download-email';
 import { renderOwnerEmail } from '@/emails/owner-email';
 import { siteConfig } from '@/site.config';
 import { formatEmailDate, OWNER_TIME_ZONE } from '@/lib/email-date';
 import { SYSTEMS } from '@/lib/systems';
-import type { EmailJob, OwnerNoteJob } from './downloads';
+import type { ConfirmJob, EmailJob, OwnerNoteJob } from './downloads';
 import type { MailTransport } from './mail';
 import { sendEmail } from './mail';
 
@@ -20,7 +21,7 @@ export interface SendJobDeps {
   markSent: (downloadId: string) => Promise<void>;
 }
 
-/** The link in the download email that confirms the address. */
+/** The link in the confirm email that confirms the address and starts the download. */
 export function verifyUrl(siteUrl: string, token: string): string {
   return `${siteUrl}/verify?token=${encodeURIComponent(token)}`;
 }
@@ -28,6 +29,35 @@ export function verifyUrl(siteUrl: string, token: string): string {
 /** The link in every email that unsubscribes a person from release notices. */
 export function unsubscribeUrl(siteUrl: string, token: string): string {
   return `${siteUrl}/unsubscribe?token=${encodeURIComponent(token)}`;
+}
+
+/**
+ * Builds and sends the email that holds a download back until the address is confirmed. It marks
+ * the download as emailed once the provider accepts it, so the hourly limit can see it. It throws
+ * if the provider refuses the message.
+ */
+export async function sendConfirmEmail(job: ConfirmJob, deps: SendJobDeps): Promise<void> {
+  const system = SYSTEMS.find((candidate) => candidate.os === job.os);
+  const link = unsubscribeUrl(deps.siteUrl, job.unsubscribeToken);
+
+  const email = renderConfirmEmail({
+    name: job.name,
+    osName: system?.name ?? job.os,
+    confirmUrl: verifyUrl(deps.siteUrl, job.verifyToken),
+    siteUrl: deps.siteUrl,
+    when: formatEmailDate(deps.now?.() ?? new Date(), job.timeZone),
+    privacyUrl: `${deps.siteUrl}/privacy`,
+    unsubscribeUrl: link,
+  });
+
+  await sendEmail(deps.mail, {
+    to: job.to,
+    from: deps.from,
+    replyTo: deps.replyTo,
+    email,
+    unsubscribeUrl: link,
+  });
+  await deps.markSent(job.downloadId);
 }
 
 /**
@@ -51,7 +81,6 @@ export async function sendDownloadEmailJob(job: EmailJob, deps: SendJobDeps): Pr
     privacyUrl: `${deps.siteUrl}/privacy`,
     unsubscribeUrl: link,
     supportUrl: siteConfig.maltUrl,
-    verifyUrl: job.verifyToken === null ? null : verifyUrl(deps.siteUrl, job.verifyToken),
   });
 
   await sendEmail(deps.mail, {

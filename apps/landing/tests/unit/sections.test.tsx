@@ -271,7 +271,7 @@ describe('the privacy page', () => {
   it('is one article with one h1 and a last updated date', () => {
     expect(html.match(/<h1[ >]/g)).toHaveLength(1);
     expect(html).toContain('Last updated');
-    expect(html).toContain('<time dateTime="2026-12-08">8 December 2026</time>');
+    expect(html).toContain('<time dateTime="2026-12-30">30 December 2026</time>');
   });
 
   it('says the time zone is used only to show times in the email', () => {

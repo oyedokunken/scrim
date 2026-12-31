@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { escapeHtml } from '@/emails/escape';
 import { logoUrl, renderDownloadEmail, type DownloadEmailInput } from '@/emails/download-email';
+import { renderConfirmEmail, type ConfirmEmailInput } from '@/emails/confirm-email';
 import { renderOwnerEmail, type OwnerEmailInput } from '@/emails/owner-email';
 import { SYSTEMS } from '@/lib/systems';
-import type { EmailJob } from '@/server/downloads';
+import type { ConfirmJob, EmailJob } from '@/server/downloads';
 import { sendEmail, type MailTransport } from '@/server/mail';
 import {
+  sendConfirmEmail,
   sendDownloadEmailJob,
   sendOwnerNote,
   unsubscribeUrl,
@@ -288,7 +290,6 @@ const job: EmailJob = {
   filename: 'Scrim-1.0.0-x64.exe',
   version: '1.0.0',
   url: input.url,
-  verifyToken: null,
   unsubscribeToken: TOKEN,
   downloadId: 'download-1',
   timeZone: 'America/New_York',
@@ -438,58 +439,136 @@ describe.each(SYSTEMS)('the emails for $name', (system) => {
   });
 });
 
-describe('the confirm link in the thank you email', () => {
+describe('the confirm email', () => {
   const VERIFY = `https://scrim.oyedokun.dev/verify?token=${TOKEN}`;
+  const confirmInput: ConfirmEmailInput = {
+    name: 'Ada Lovelace',
+    osName: 'Windows',
+    confirmUrl: VERIFY,
+    siteUrl: 'https://scrim.oyedokun.dev',
+    when: 'Monday, November 2, 2026 at 9:30 AM (New York time)',
+    privacyUrl: 'https://scrim.oyedokun.dev/privacy',
+    unsubscribeUrl: `https://scrim.oyedokun.dev/unsubscribe?token=${TOKEN}`,
+  };
+  const email = renderConfirmEmail(confirmInput);
 
-  it('asks for the confirmation, in the text and the HTML, with the link and the seven days', () => {
-    const email = renderDownloadEmail({ ...input, verifyUrl: VERIFY });
-    expect(email.text).toContain(`Confirm my email: ${VERIFY}`);
-    expect(email.text).toContain('7 days');
+  it('asks to confirm the address before anything downloads, and carries one button', () => {
+    expect(email.subject).toBe('Confirm your email to download Scrim');
+    expect(email.text).toContain(`Confirm and download: ${VERIFY}`);
     expect(email.html).toContain(`href="${VERIFY}"`);
-    expect(email.html).toContain('Confirm my email');
+    expect(email.html.match(/Confirm and download/g)).toHaveLength(1);
   });
 
-  it('says nothing about confirming when the person already did', () => {
-    for (const verifyUrl of [null, undefined]) {
-      const email = renderDownloadEmail({ ...input, verifyUrl });
-      expect(email.text).not.toContain('Confirm my email');
-      expect(email.html).not.toContain('Confirm my email');
+  it('names no installer and links no file', () => {
+    expect(email.text).not.toMatch(/\.exe|\.dmg|\.AppImage|\.deb|releases/i);
+    expect(email.html).not.toMatch(/\.exe|\.dmg|\.AppImage|\.deb|releases/i);
+  });
+
+  it('greets by first name, says the system and when it was asked for, and gives the seven days', () => {
+    expect(email.text).toContain('Hi Ada,');
+    expect(email.text).toContain('Scrim for Windows');
+    expect(email.text).toContain('Monday, November 2, 2026 at 9:30 AM (New York time)');
+    expect(email.text).toContain('7 days');
+    expect(email.html).toContain('7 days');
+  });
+
+  it('carries the privacy and unsubscribe links, in the HTML and the text', () => {
+    for (const part of [confirmInput.privacyUrl, confirmInput.unsubscribeUrl]) {
+      expect(email.html).toContain(part);
+      expect(email.text).toContain(part);
     }
   });
 
-  it('escapes the link in the HTML', () => {
-    const email = renderDownloadEmail({
-      ...input,
-      verifyUrl: 'https://x.example/"><script>1</script>',
-    });
-    expect(email.html).not.toContain('<script>1</script>');
-    expect(email.html).toContain('&lt;script&gt;');
+  it('is a complete HTML document with the logo and a text alternative', () => {
+    expect(email.html.startsWith('<!doctype html>')).toBe(true);
+    expect(email.html).toContain(`src="${logoUrl('https://scrim.oyedokun.dev')}"`);
+    expect(email.html).toContain('alt="Scrim"');
+    expect(email.html).toContain('name="viewport"');
   });
 
-  it('builds the link from the site address and the token', () => {
-    expect(verifyUrl('https://scrim.oyedokun.dev', TOKEN)).toBe(VERIFY);
+  it('never prints a raw script or tag from what the visitor typed', () => {
+    const hostile = renderConfirmEmail({
+      ...confirmInput,
+      name: '<script>alert(1)</script> Eve',
+      confirmUrl: 'https://x.example/"><script>2</script>',
+    });
+    expect(hostile.html).not.toContain('<script>');
+    expect(hostile.html).toContain('&lt;script&gt;');
+  });
+
+  it('uses no dash of the long kind and no emoji', () => {
+    const text = `${email.subject}${email.text}${email.html}`;
+    for (const code of [8211, 8212]) expect(text).not.toContain(String.fromCodePoint(code));
+    expect(text).not.toMatch(/\p{Emoji_Presentation}/u);
+  });
+});
+
+describe('verifyUrl', () => {
+  it('builds the link from the site address and the token, and encodes an unsafe token', () => {
+    expect(verifyUrl('https://scrim.oyedokun.dev', TOKEN)).toBe(
+      `https://scrim.oyedokun.dev/verify?token=${TOKEN}`,
+    );
     expect(verifyUrl('https://scrim.oyedokun.dev', 'a b&c')).toBe(
       'https://scrim.oyedokun.dev/verify?token=a%20b%26c',
     );
   });
+});
 
-  it('is in the email that goes out for a new address, and not for a confirmed one', async () => {
-    const deps = {
-      from: 'Scrim <hello@scrim.oyedokun.dev>',
-      replyTo: 'oyedokunken@gmail.com',
-      siteUrl: 'https://scrim.oyedokun.dev',
-      markSent: () => Promise.resolve(),
+describe('sendConfirmEmail', () => {
+  const confirmJob: ConfirmJob = {
+    to: 'ada@example.com',
+    name: 'Ada Lovelace',
+    os: 'windows',
+    unsubscribeToken: TOKEN,
+    verifyToken: TOKEN,
+    downloadId: 'download-1',
+    timeZone: 'America/New_York',
+  };
+  const baseDeps = {
+    from: 'Scrim <hello@scrim.oyedokun.dev>',
+    replyTo: 'oyedokunken@gmail.com',
+    siteUrl: 'https://scrim.oyedokun.dev',
+    now: () => new Date('2026-11-02T14:30:00Z'),
+  };
+
+  it('sends the confirm link and then marks the request as emailed', async () => {
+    const { sent, transport } = fakeTransport();
+    const marked: string[] = [];
+    await sendConfirmEmail(confirmJob, {
+      ...baseDeps,
+      mail: transport,
+      markSent: (id) => {
+        marked.push(id);
+        return Promise.resolve();
+      },
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.to).toBe('ada@example.com');
+    expect(sent[0]?.subject).toBe('Confirm your email to download Scrim');
+    expect(textOf(sent[0]?.text)).toContain(`/verify?token=${TOKEN}`);
+    expect(textOf(sent[0]?.text)).toContain('9:30 AM (New York time)');
+    expect(sent[0]?.headers).toEqual({
+      'List-Unsubscribe': `<https://scrim.oyedokun.dev/unsubscribe?token=${TOKEN}>`,
+    });
+    expect(marked).toEqual(['download-1']);
+  });
+
+  it('does not mark the request as emailed when the provider refuses, so the visitor can ask again', async () => {
+    const refusing: MailTransport = {
+      sendMail: () => Promise.reject(new Error('Invalid login')),
     };
-    const fresh = fakeTransport();
-    await sendDownloadEmailJob({ ...job, verifyToken: TOKEN }, { ...deps, mail: fresh.transport });
-    expect(textOf(fresh.sent[0]?.text)).toContain(VERIFY);
-
-    const confirmed = fakeTransport();
-    await sendDownloadEmailJob(
-      { ...job, verifyToken: null },
-      { ...deps, mail: confirmed.transport },
-    );
-    expect(textOf(confirmed.sent[0]?.text)).not.toContain('/verify?token=');
+    const marked: string[] = [];
+    await expect(
+      sendConfirmEmail(confirmJob, {
+        ...baseDeps,
+        mail: refusing,
+        markSent: (id) => {
+          marked.push(id);
+          return Promise.resolve();
+        },
+      }),
+    ).rejects.toThrow('Invalid login');
+    expect(marked).toEqual([]);
   });
 });
 

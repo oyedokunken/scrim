@@ -2,14 +2,21 @@ import 'server-only';
 import { periodStarts, summarizeDownloads, type DownloadSummary } from '@/lib/download-stats';
 import { getDb } from './db';
 
+/** A download counts once the visitor has confirmed their email. */
+const CONFIRMED = { confirmedAt: { not: null } } as const;
+
 async function query(): Promise<DownloadSummary> {
   const db = getDb();
   const starts = periodStarts(new Date());
   const [rows, today, week, month] = await Promise.all([
-    db.download.groupBy({ by: ['os', 'version'], _count: { _all: true } }),
-    db.download.count({ where: { createdAt: { gte: starts.today } } }),
-    db.download.count({ where: { createdAt: { gte: starts.week } } }),
-    db.download.count({ where: { createdAt: { gte: starts.month } } }),
+    db.download.groupBy({
+      by: ['os', 'version'],
+      where: CONFIRMED,
+      _count: { _all: true },
+    }),
+    db.download.count({ where: { ...CONFIRMED, createdAt: { gte: starts.today } } }),
+    db.download.count({ where: { ...CONFIRMED, createdAt: { gte: starts.week } } }),
+    db.download.count({ where: { ...CONFIRMED, createdAt: { gte: starts.month } } }),
   ]);
   return summarizeDownloads(
     rows.map((row) => ({ os: row.os, version: row.version, count: row._count._all })),

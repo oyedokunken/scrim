@@ -336,7 +336,14 @@
 }
 
 .again {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--scrim-green);
+  font: inherit;
   font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 @media (max-width: 26rem) {
